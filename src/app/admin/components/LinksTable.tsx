@@ -5,10 +5,15 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faCheck,
   faCopy,
+  faPlus,
+  faQrcode,
   faSpinner,
   faTriangleExclamation,
+  faXmark,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
+import QRCodeDisplay from "@/app/components/QRCodeDisplay"
+import GenerateLinkForm from "@/app/components/GenerateLinkForm"
 
 interface LinkRecord {
   original_url: string
@@ -35,7 +40,10 @@ export default function LinksTable() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [updatingCode, setUpdatingCode] = useState<string | null>(null)
-const [updateError, setUpdateError] = useState<string | null>(null)
+  const [updateError, setUpdateError] = useState<string | null>(null)
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
+  const [successNotification, setSuccessNotification] = useState<string | null>(null)
 
   useEffect(() => {
     let isMounted = true
@@ -69,6 +77,16 @@ const [updateError, setUpdateError] = useState<string | null>(null)
     }
   }, [])
 
+  // Handle ESC key dismiss for QR modal
+  useEffect(() => {
+    if (!selectedQrLink) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedQrLink(null)
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [selectedQrLink])
+
   async function copyShortLink(shortCode: string) {
     try {
       await navigator.clipboard.writeText(
@@ -82,42 +100,43 @@ const [updateError, setUpdateError] = useState<string | null>(null)
   }
 
   async function toggleLinkStatus(link: LinkRecord) {
-  if (updatingCode) return
+    if (updatingCode) return
 
-  const newStatus = !link.is_active
-  setUpdatingCode(link.short_code)
-  setUpdateError(null)
-
-  setLinks((currentLinks) =>
-    currentLinks.map((item) =>
-      item.short_code === link.short_code
-        ? { ...item, is_active: newStatus }
-        : item,
-    ),
-  )
-
-  try {
-    const { error } = await supabase
-      .from("links")
-      .update({ is_active: newStatus })
-      .eq("short_code", link.short_code)
-
-    if (error) throw error
-  } catch (error) {
-    console.error("Failed to update link status:", error)
+    const newStatus = !link.is_active
+    setUpdatingCode(link.short_code)
+    setUpdateError(null)
 
     setLinks((currentLinks) =>
       currentLinks.map((item) =>
         item.short_code === link.short_code
-          ? { ...item, is_active: link.is_active }
+          ? { ...item, is_active: newStatus }
           : item,
       ),
     )
-    setUpdateError("Could not update the link status. Please try again.")
-  } finally {
-    setUpdatingCode(null)
+
+    try {
+      const { error } = await supabase
+        .from("links")
+        .update({ is_active: newStatus })
+        .eq("short_code", link.short_code)
+
+      if (error) throw error
+    } catch (error) {
+      console.error("Failed to update link status:", error)
+
+      setLinks((currentLinks) =>
+        currentLinks.map((item) =>
+          item.short_code === link.short_code
+            ? { ...item, is_active: link.is_active }
+            : item,
+        ),
+      )
+      setUpdateError("Could not update the link status. Please try again.")
+    } finally {
+      setUpdatingCode(null)
+    }
   }
-}
+
   return (
     <section aria-labelledby="links-table-heading" className="mx-auto w-full max-w-5xl">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -129,10 +148,40 @@ const [updateError, setUpdateError] = useState<string | null>(null)
             Generated links
           </h2>
         </div>
-        <p className="font-mono text-sm font-bold text-gray-600">
-          {isLoading ? "Loading links..." : `${links.length} links`}
-        </p>
+        <div className="flex items-center gap-4">
+          <p className="font-mono text-sm font-bold text-gray-600">
+            {isLoading ? "Loading links..." : `${links.length} links`}
+          </p>
+          <button
+            type="button"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border-2 border-black bg-orange-500 px-4 py-2 text-sm font-extrabold text-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-0.5 hover:-translate-x-0.5 active:translate-y-0.5 active:translate-x-0.5 transition-all hover:bg-orange-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black cursor-pointer"
+          >
+            <FontAwesomeIcon icon={faPlus} className="text-xs" />
+            <span>Create Link</span>
+          </button>
+        </div>
       </div>
+
+      {successNotification && (
+        <div
+          role="status"
+          className="mb-5 flex items-center justify-between rounded-xl border-2 border-black bg-green-100 px-4 py-3 text-sm font-bold text-green-900 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] animate-in fade-in duration-200"
+        >
+          <div className="flex items-center gap-2">
+            <FontAwesomeIcon icon={faCheck} className="text-green-700" />
+            <span>{successNotification}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessNotification(null)}
+            aria-label="Dismiss notification"
+            className="text-green-800 hover:text-black cursor-pointer"
+          >
+            <FontAwesomeIcon icon={faXmark} />
+          </button>
+        </div>
+      )}
 
       {errorMessage && (
         <div
@@ -143,8 +192,8 @@ const [updateError, setUpdateError] = useState<string | null>(null)
           <span>Unable to load links. {errorMessage}</span>
         </div>
       )}
-    
-          {updateError && (
+
+      {updateError && (
         <div role="alert" className="mb-5 rounded-xl border-2 border-red-700 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
           <FontAwesomeIcon aria-hidden="true" icon={faTriangleExclamation} className="mr-2" />
           {updateError}
@@ -219,7 +268,7 @@ const [updateError, setUpdateError] = useState<string | null>(null)
                       colSpan={4}
                       className="px-5 py-10 text-center text-sm font-medium text-gray-600"
                     >
-                      No links created yet. Generate your first link above!
+                      No links created yet. Click &quot;Create Link&quot; above to generate your first link!
                     </td>
                   </tr>
                 ) : (
@@ -243,7 +292,7 @@ const [updateError, setUpdateError] = useState<string | null>(null)
                             onClick={() => copyShortLink(link.short_code)}
                             aria-label={`Copy short link for ${link.short_code}`}
                             title={copiedCode === link.short_code ? "Copied!" : "Copy short link"}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
                           >
                             <FontAwesomeIcon
                               aria-hidden="true"
@@ -251,12 +300,23 @@ const [updateError, setUpdateError] = useState<string | null>(null)
                               className="h-3.5 w-3.5"
                             />
                           </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedQrLink(link)}
+                            aria-label={`View QR code for ${link.short_code}`}
+                            title="View QR Code"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
+                          >
+                            <FontAwesomeIcon aria-hidden="true" icon={faQrcode} className="h-3.5 w-3.5" />
+                          </button>
+
                           <a
                             href={`/l/${encodeURIComponent(link.short_code)}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             title={link.short_code}
-                            className="inline-block w-[14ch] truncate align-bottom rounded-md border-2 border-black bg-white px-2 py-1 font-mono text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100"
+                            className="inline-block max-w-[140px] sm:max-w-[160px] truncate align-bottom rounded-md border-2 border-black bg-white px-2 py-1 font-mono text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100"
                           >
                             {link.short_code}
                           </a>
@@ -266,7 +326,7 @@ const [updateError, setUpdateError] = useState<string | null>(null)
                         {formatExpiration(link.expires_at)}
                       </td>
 
-                       <td className="whitespace-nowrap px-5 py-4">
+                      <td className="whitespace-nowrap px-5 py-4">
                         <button
                           type="button"
                           role="switch"
@@ -274,17 +334,19 @@ const [updateError, setUpdateError] = useState<string | null>(null)
                           aria-label={`${link.is_active ? "Deactivate" : "Activate"} ${link.short_code}`}
                           disabled={updatingCode !== null}
                           onClick={() => toggleLinkStatus(link)}
-                          className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-wait disabled:opacity-60 ${
-                            link.is_active ? "bg-green-200 text-black" : "bg-gray-200 text-gray-700"
+                          className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-wait disabled:opacity-60 cursor-pointer ${
+                            link.is_active ? "bg-green-200 text-black hover:bg-green-300" : "bg-gray-200 text-gray-700 hover:bg-gray-300"
                           }`}
                         >
+                          <span
+                            aria-hidden="true"
+                            className={`h-2 w-2 rounded-full border border-black ${
+                              link.is_active ? "bg-green-600" : "bg-gray-500"
+                            }`}
+                          />
                           {link.is_active ? "Active" : "Inactive"}
                         </button>
                       </td>
-              
-                       
-
-                  
                     </tr>
                   ))
                 )}
@@ -293,6 +355,59 @@ const [updateError, setUpdateError] = useState<string | null>(null)
           </div>
         </div>
       </div>
+
+      {/* QR Code Modal */}
+      {selectedQrLink && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qr-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setSelectedQrLink(null)}
+        >
+          <div
+            className="relative w-full max-w-sm rounded-3xl border-2 border-black bg-white p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4 border-b-2 border-black/10 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-black bg-orange-100 text-black">
+                  <FontAwesomeIcon icon={faQrcode} />
+                </span>
+                <h3 id="qr-modal-title" className="text-lg font-extrabold text-black">
+                  QR Code
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedQrLink(null)}
+                aria-label="Close modal"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-black text-black hover:bg-orange-100 cursor-pointer transition-colors"
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <div className="flex justify-center">
+              <QRCodeDisplay
+                value={`${typeof window !== "undefined" ? window.location.origin : ""}/l/${encodeURIComponent(selectedQrLink.short_code)}`}
+                filename={`qr-${selectedQrLink.short_code}`}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Link Modal */}
+      <GenerateLinkForm
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        onSuccess={(newLink) => {
+          setLinks((prev) => [newLink, ...prev])
+          setSuccessNotification(`Short link "/l/${newLink.short_code}" created successfully!`)
+          setTimeout(() => setSuccessNotification(null), 4000)
+        }}
+      />
     </section>
   )
 }

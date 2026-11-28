@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useState, useEffect } from "react"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faLink,
@@ -10,6 +10,7 @@ import {
   faArrowUpRightFromSquare,
   faRotateRight,
   faTriangleExclamation,
+  faXmark,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
 import QRCodeDisplay from "./QRCodeDisplay"
@@ -26,14 +27,30 @@ function generateShortCode(length = SLUG_LENGTH): string {
   return Array.from(bytes, (b) => SLUG_ALPHABET[b % SLUG_ALPHABET.length]).join("")
 }
 
-interface CreatedLinkData {
+export interface CreatedLinkData {
   url: string
   code: string
   originalUrl: string
   isActive: boolean
 }
 
-export default function GenerateLinkForm() {
+export interface GenerateLinkFormProps {
+  isOpen?: boolean
+  onClose?: () => void
+  onSuccess?: (createdLink: {
+    original_url: string
+    short_code: string
+    expires_at: string | null
+    is_active: boolean
+    created_at: string
+  }) => void
+}
+
+export default function GenerateLinkForm({
+  isOpen,
+  onClose,
+  onSuccess,
+}: Readonly<GenerateLinkFormProps> = {}) {
   const [originalUrl, setOriginalUrl] = useState("")
   const [shortCode, setShortCode] = useState("")
   const [isActive, setIsActive] = useState(true)
@@ -41,6 +58,22 @@ export default function GenerateLinkForm() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [createdLink, setCreatedLink] = useState<CreatedLinkData | null>(null)
   const [copied, setCopied] = useState(false)
+
+  const isModal = isOpen !== undefined
+
+  // Handle ESC key dismiss when operating as a modal
+  useEffect(() => {
+    if (!isOpen || !onClose) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose()
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [isOpen, onClose])
+
+  if (isModal && !isOpen) {
+    return null
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -55,7 +88,6 @@ export default function GenerateLinkForm() {
     const destination = originalUrl.trim()
     setIsSubmitting(true)
     try {
-      // Custom codes get a single attempt; generated codes retry on the rare collision.
       const attempts = customCode ? 1 : MAX_GENERATE_ATTEMPTS
       for (let i = 0; i < attempts; i++) {
         const code = customCode || generateShortCode()
@@ -66,6 +98,28 @@ export default function GenerateLinkForm() {
         })
 
         if (!error) {
+          const newRecord = {
+            original_url: destination,
+            short_code: code,
+            expires_at: null,
+            is_active: isActive,
+            created_at: new Date().toISOString(),
+          }
+
+          setOriginalUrl("")
+          setShortCode("")
+          setIsActive(true)
+          setErrorMessage(null)
+
+          if (onSuccess) {
+            onSuccess(newRecord)
+          }
+
+          if (onClose) {
+            onClose()
+            return
+          }
+
           setCreatedLink({
             url: `${window.location.origin}/l/${code}`,
             code,
@@ -73,9 +127,6 @@ export default function GenerateLinkForm() {
             isActive,
           })
           setCopied(false)
-          setOriginalUrl("")
-          setShortCode("")
-          setIsActive(true)
           return
         }
 
@@ -119,142 +170,143 @@ export default function GenerateLinkForm() {
     setErrorMessage(null)
   }
 
-  return (
-    <div className="w-full max-w-xl mx-auto space-y-8 mb-10">
-      {/* Form Card */}
-      <form onSubmit={handleSubmit} className="relative group/form">
-        {/* Orange shadow for the whole form */}
-        <div className="absolute inset-0 bg-orange-500 rounded-3xl transform translate-x-3 translate-y-3 pointer-events-none"></div>
+  const formContent = (
+    <div className="w-full max-w-md mx-auto relative group/form">
+      {/* Orange shadow */}
+      <div className="absolute inset-0 bg-orange-500 rounded-3xl transform translate-x-3 translate-y-3 pointer-events-none" />
 
-        <div className="relative bg-white border-2 border-black rounded-3xl p-6 sm:p-10 transition-transform duration-300 hover:-translate-x-1 hover:-translate-y-1">
-          <div className="mb-8 text-center">
-            <h2 className="text-3xl font-extrabold text-black tracking-tight">Create Short Link</h2>
-            <p className="text-gray-600 mt-2 text-sm sm:text-base font-medium">
-              Enter the destination URL to generate a shortened link.
+      {/* Main Form Card */}
+      <div className="relative bg-white border-2 border-black rounded-3xl p-6 sm:p-8">
+        {/* Header */}
+        <div className="mb-6 flex items-start justify-between">
+          <div>
+            <h2 className="text-2xl font-extrabold text-black tracking-tight">Create Short Link</h2>
+            <p className="text-gray-600 mt-1 text-xs sm:text-sm font-medium">
+              Enter destination URL to generate a shortened link.
+            </p>
+          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-2 border-black text-black hover:bg-orange-100 transition-colors cursor-pointer"
+            >
+              <FontAwesomeIcon icon={faXmark} />
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Destination URL */}
+          <div className="space-y-1.5">
+            <label htmlFor="original_url" className="block text-xs font-bold uppercase tracking-wider text-black">
+              Destination URL <span className="text-orange-500">*</span>
+            </label>
+            <div className="relative group">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-black">
+                <FontAwesomeIcon icon={faGlobe} className="text-sm" />
+              </div>
+              <input
+                type="url"
+                id="original_url"
+                required
+                value={originalUrl}
+                onChange={(e) => setOriginalUrl(e.target.value)}
+                className="w-full pl-10 pr-3.5 py-2.5 bg-white border-2 border-black rounded-xl outline-none focus:shadow-[3px_3px_0px_0px_rgba(249,115,22,1)] transition-shadow text-black placeholder-gray-400 text-sm font-medium"
+                placeholder="https://example.com/very/long/path..."
+              />
+            </div>
+          </div>
+
+          {/* Short Code (Optional) */}
+          <div className="space-y-1.5">
+            <label htmlFor="short_code" className="block text-xs font-bold uppercase tracking-wider text-black">
+              Custom Short Code <span className="text-gray-500 font-normal lowercase">(optional)</span>
+            </label>
+            <div className="relative group">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-black">
+                <FontAwesomeIcon icon={faLink} className="text-sm" />
+              </div>
+              <input
+                type="text"
+                id="short_code"
+                value={shortCode}
+                onChange={(e) => setShortCode(e.target.value)}
+                className="w-full pl-10 pr-3.5 py-2.5 bg-white border-2 border-black rounded-xl outline-none focus:shadow-[3px_3px_0px_0px_rgba(249,115,22,1)] transition-shadow text-black placeholder-gray-400 text-sm font-medium"
+                placeholder="e.g. event2026"
+              />
+            </div>
+            <p className="text-[11px] text-gray-500 pl-0.5">
+              Leave blank to automatically generate a random 6-character code.
             </p>
           </div>
 
-          <div className="space-y-6 relative z-10">
-            {/* Original URL */}
-            <div className="space-y-2">
-              <label htmlFor="original_url" className="block text-sm font-bold text-black">
-                Destination URL <span className="text-orange-500">*</span>
+          {/* Active Status Toggle */}
+          <div className="flex items-center justify-between p-3.5 bg-white border-2 border-black rounded-xl hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] transition-shadow">
+            <div>
+              <label htmlFor="is_active" className="block text-xs font-bold uppercase tracking-wider text-black cursor-pointer">
+                Active Status
               </label>
-              <div className="relative group">
-                <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-black transition-colors">
-                  <FontAwesomeIcon icon={faGlobe} />
-                </div>
-                <input
-                  type="url"
-                  id="original_url"
-                  required
-                  value={originalUrl}
-                  onChange={(e) => setOriginalUrl(e.target.value)}
-                  className="w-full pl-11 pr-4 py-3 bg-white border-2 border-black rounded-xl outline-none focus:ring-0 focus:shadow-[4px_4px_0px_0px_rgba(249,115,22,1)] transition-shadow text-black placeholder-gray-400 font-medium"
-                  placeholder="https://example.com/very/long/path..."
-                />
-              </div>
-            </div>
-
-            {/* Short Code (Optional) */}
-            <div className="space-y-2">
-              <label htmlFor="short_code" className="block text-sm font-bold text-black">
-                Custom Short Code <span className="text-gray-500 font-medium">(Optional)</span>
-              </label>
-              <div className="relative group">
-                <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-black transition-colors">
-                  <FontAwesomeIcon icon={faLink} />
-                </div>
-                <input
-                  type="text"
-                  id="short_code"
-                  value={shortCode}
-                  onChange={(e) => setShortCode(e.target.value)}
-                  className="w-full pl-11 pr-4 py-3 bg-white border-2 border-black rounded-xl outline-none focus:ring-0 focus:shadow-[4px_4px_0px_0px_rgba(249,115,22,1)] transition-shadow text-black placeholder-gray-400 font-medium"
-                  placeholder="e.g. event2025"
-                />
-              </div>
-              <p className="text-xs text-gray-500 pl-1">
-                Leave blank to automatically generate a random short code.
+              <p className="text-[11px] text-gray-600 font-medium mt-0.5">
+                Disable to pause redirection immediately.
               </p>
             </div>
-
-            {/* Is Active Toggle */}
-            <div className="flex items-center justify-between p-4 bg-white border-2 border-black rounded-xl hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] transition-shadow group">
-              <div>
-                <label
-                  htmlFor="is_active"
-                  className="block text-sm font-bold text-black cursor-pointer"
-                >
-                  Active Status
-                </label>
-                <p className="text-xs text-gray-600 font-medium mt-1">
-                  If disabled, the link will redirect to an error page.
-                </p>
-              </div>
-              <button
-                type="button"
-                id="is_active"
-                role="switch"
-                aria-checked={isActive}
-                onClick={() => setIsActive(!isActive)}
-                className={`relative inline-flex h-7 w-12 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-300 ease-in-out focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
-                  isActive ? "bg-orange-500" : "bg-gray-300 group-hover:bg-gray-400"
+            <button
+              type="button"
+              id="is_active"
+              role="switch"
+              aria-checked={isActive}
+              onClick={() => setIsActive(!isActive)}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-300 ease-in-out focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-1 ${
+                isActive ? "bg-orange-500" : "bg-gray-300 hover:bg-gray-400"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-300 ease-in-out flex items-center justify-center ${
+                  isActive ? "translate-x-5" : "translate-x-0"
                 }`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`inline-block h-6 w-6 transform rounded-full bg-white shadow ring-0 transition duration-300 ease-in-out flex items-center justify-center ${
-                    isActive ? "translate-x-5" : "translate-x-0"
-                  }`}
-                >
-                  {isActive && (
-                    <FontAwesomeIcon
-                      icon={faCheck}
-                      className="text-[10px] text-orange-500 animate-in fade-in zoom-in duration-200"
-                    />
-                  )}
-                </span>
-              </button>
-            </div>
+                {isActive && (
+                  <FontAwesomeIcon
+                    icon={faCheck}
+                    className="text-[9px] text-orange-500"
+                  />
+                )}
+              </span>
+            </button>
           </div>
 
           {errorMessage && (
             <div
               role="alert"
-              className="mt-8 relative z-10 p-4 bg-white border-2 border-black rounded-xl shadow-[4px_4px_0px_0px_rgba(239,68,68,1)]"
+              className="p-3 bg-white border-2 border-black rounded-xl shadow-[3px_3px_0px_0px_rgba(239,68,68,1)] text-xs font-bold text-red-600 flex items-start gap-2"
             >
-              <p className="text-sm font-bold text-red-600 flex items-start gap-2">
-                <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5" />
-                <span>{errorMessage}</span>
-              </p>
+              <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5" />
+              <span>{errorMessage}</span>
             </div>
           )}
 
-          <div className="mt-10 relative z-10">
+          <div className="pt-2">
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full relative group/btn bg-white border-2 border-black text-black font-bold rounded-xl py-4 px-4 shadow-[4px_4px_0px_0px_rgba(249,115,22,1)] active:shadow-none active:translate-y-1 active:translate-x-1 transition-all flex items-center justify-center hover:-translate-y-1 hover:-translate-x-1 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-x-0 disabled:hover:translate-y-0"
+              className="w-full bg-white border-2 border-black text-black font-extrabold rounded-xl py-3 px-4 shadow-[3px_3px_0px_0px_rgba(249,115,22,1)] active:shadow-none active:translate-y-0.5 active:translate-x-0.5 transition-all flex items-center justify-center hover:-translate-y-0.5 hover:-translate-x-0.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <div className="flex items-center justify-center space-x-2">
-                <span>{isSubmitting ? "Generating..." : "Generate Short Link"}</span>
-              </div>
+              <span>{isSubmitting ? "Generating..." : "Generate Short Link"}</span>
             </button>
           </div>
-        </div>
-      </form>
+        </form>
+      </div>
 
-      {/* Success Alert & QR Code Display */}
-      {createdLink && (
-        <div className="relative group/success" role="status">
-          {/* Black shadow accent */}
-          <div className="absolute inset-0 bg-black rounded-3xl transform translate-x-3 translate-y-3 pointer-events-none"></div>
-
-          <div className="relative bg-white border-2 border-black rounded-3xl p-6 sm:p-8 space-y-6">
-            {/* Header badge */}
-            <div className="flex items-center justify-between border-b-2 border-gray-100 pb-4">
-              <h3 className="text-xl font-extrabold text-black">Link Created Successfully!</h3>
+      {/* Standalone Result Card (Only rendered when not operating in a modal) */}
+      {!isModal && createdLink && (
+        <div className="mt-8 relative group/success" role="status">
+          <div className="absolute inset-0 bg-black rounded-3xl transform translate-x-3 translate-y-3 pointer-events-none" />
+          <div className="relative bg-white border-2 border-black rounded-3xl p-6 space-y-5">
+            <div className="flex items-center justify-between border-b-2 border-gray-100 pb-3">
+              <h3 className="text-lg font-extrabold text-black">Link Created!</h3>
               <button
                 type="button"
                 onClick={handleReset}
@@ -265,47 +317,40 @@ export default function GenerateLinkForm() {
               </button>
             </div>
 
-            {/* Generated Short Link & Copy action */}
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <span className="block text-xs font-bold text-gray-600 uppercase tracking-wider">
                 Your Short Link
               </span>
               <div className="flex flex-col sm:flex-row gap-2">
-                <div className="flex-1 bg-gray-50 border-2 border-black rounded-xl px-4 py-3 font-mono text-sm sm:text-base font-bold text-black truncate select-all">
+                <div className="flex-1 bg-gray-50 border-2 border-black rounded-xl px-3.5 py-2.5 font-mono text-sm font-bold text-black truncate select-all">
                   {createdLink.url}
                 </div>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={handleCopy}
-                    className="flex-1 sm:flex-none flex items-center justify-center space-x-2 bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-5 rounded-xl border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-0.5 hover:-translate-x-0.5 active:translate-y-0 active:translate-x-0 transition-all text-sm cursor-pointer"
+                    className="flex-1 sm:flex-none flex items-center justify-center space-x-1.5 bg-orange-500 hover:bg-orange-600 text-white font-bold py-2.5 px-4 rounded-xl border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] text-xs cursor-pointer"
                   >
-                    <FontAwesomeIcon icon={copied ? faCheck : faCopy} className="w-4 h-4" />
+                    <FontAwesomeIcon icon={copied ? faCheck : faCopy} className="w-3.5 h-3.5" />
                     <span>{copied ? "Copied!" : "Copy"}</span>
                   </button>
                   <a
                     href={createdLink.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center justify-center bg-white hover:bg-gray-100 text-black font-bold py-3 px-4 rounded-xl border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-0.5 hover:-translate-x-0.5 active:translate-y-0 active:translate-x-0 transition-all text-sm"
+                    className="flex items-center justify-center bg-white hover:bg-gray-100 text-black font-bold py-2.5 px-3 rounded-xl border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] text-xs"
                     title="Open link in new tab"
                   >
-                    <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="w-4 h-4" />
+                    <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="w-3.5 h-3.5" />
                   </a>
                 </div>
               </div>
             </div>
 
-            {/* QR Code Section */}
             <div className="pt-2 border-t-2 border-dashed border-gray-200">
-              <div className="text-center mb-4">
-                <p className="text-xs text-gray-500 font-medium">
-                  Scan with mobile camera or download to use in slides and banners.
-                </p>
-              </div>
               <QRCodeDisplay
                 value={createdLink.url}
-                size={190}
+                size={170}
                 filename={`qr-${createdLink.code}`}
               />
             </div>
@@ -314,4 +359,22 @@ export default function GenerateLinkForm() {
       )}
     </div>
   )
+
+  if (isModal) {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Create Short Link Modal"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto"
+        onClick={onClose}
+      >
+        <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md my-8">
+          {formContent}
+        </div>
+      </div>
+    )
+  }
+
+  return formContent
 }

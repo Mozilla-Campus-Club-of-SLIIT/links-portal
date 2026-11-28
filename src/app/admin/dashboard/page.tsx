@@ -1,5 +1,4 @@
 import React from "react"
-import GenerateLinkForm from "@/app/components/GenerateLinkForm"
 import LinksTable from "@/app/admin/components/LinksTable"
 import { Metadata } from "next"
 
@@ -19,16 +18,16 @@ export default function AdminDashboardPage() {
         <div className="circle circle-4"></div>
       </div>
 
-      <div className="max-w-7xl mx-auto relative z-10">
-        <div className="text-center mb-12">
-          <h1 className="text-4xl md:text-5xl font-extrabold text-black tracking-tight mb-4 mt-8">
+      <div className="max-w-7xl mx-auto relative z-10 w-full">
+        <div className="text-center mb-10">
+          <h1 className="text-4xl md:text-5xl font-extrabold text-black tracking-tight mb-2 mt-4">
             Dashboard
           </h1>
+          <p className="text-gray-600 font-medium text-sm sm:text-base">
+            Manage your link redirects and track generated short links.
+          </p>
         </div>
 
-        <div className="mb-12 flex flex-col items-center justify-center">
-          <GenerateLinkForm />
-        </div>
         <LinksTable />
       </div>
     </main>
