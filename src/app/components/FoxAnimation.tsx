@@ -26,9 +26,16 @@ const scenes = [
 ]
 
 export function FoxAnimations() {
+  const [mounted, setMounted] = useState(false)
   const [sceneIndex, setSceneIndex] = useState(0)
 
   useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  useEffect(() => {
+    if (!mounted) return
+
     let isCancelled = false
     let timer: ReturnType<typeof setTimeout>
 
@@ -47,7 +54,12 @@ export function FoxAnimations() {
       isCancelled = true
       clearTimeout(timer)
     }
-  }, [sceneIndex])
+  }, [mounted, sceneIndex])
+
+  // Do not render on SSR before client styles and mount are ready
+  if (!mounted) {
+    return null
+  }
 
   const scene = scenes[sceneIndex]
 
@@ -77,6 +89,8 @@ export function FoxAnimations() {
     return null
   }
 
+  const foxWidth = scene.type === "jumping-fox" ? 250 : 200
+
   return (
     <>
       <div
@@ -87,7 +101,17 @@ export function FoxAnimations() {
         }}
         className={containerClass}
       >
-        <img src={src} alt="Animated Fox" className={flip ? "fox-flip" : ""} />
+        <img
+          src={src}
+          alt="Animated Fox"
+          width={foxWidth}
+          style={{
+            width: `${foxWidth}px`,
+            height: "auto",
+            maxWidth: "100%",
+          }}
+          className={flip ? "fox-flip" : ""}
+        />
       </div>
 
       <style jsx global>{`
@@ -149,16 +173,16 @@ export function FoxAnimations() {
           animation: fox-jump-fade 8s ease-in-out forwards;
         }
 
-        /* Larger sizes */
+        /* Enforce sizes */
         .fox-run-rtl img,
         .fox-run-ltr img {
-          width: 200px; /* Running fox at 200px wide */
+          width: 200px;
           height: auto;
         }
 
         .fox-jump-left img,
         .fox-jump-right img {
-          width: 250px; /* Jumping fox at 250px wide */
+          width: 250px;
           height: auto;
         }
       `}</style>
