@@ -27,6 +27,44 @@ function generateShortCode(length = SLUG_LENGTH): string {
   return Array.from(bytes, (b) => SLUG_ALPHABET[b % SLUG_ALPHABET.length]).join("")
 }
 
+interface InsertResult {
+  code: string | null
+  error: string | null
+}
+
+async function insertShortLink(
+  destination: string,
+  customCode: string,
+  isActive: boolean,
+): Promise<InsertResult> {
+  const attempts = customCode ? 1 : MAX_GENERATE_ATTEMPTS
+  for (let i = 0; i < attempts; i++) {
+    const code = customCode || generateShortCode()
+    const { error } = await supabase.from("links").insert({
+      original_url: destination,
+      short_code: code,
+      is_active: isActive,
+    })
+
+    if (!error) {
+      return { code, error: null }
+    }
+
+    if (error.code !== UNIQUE_VIOLATION) {
+      return { code: null, error: error.message || "Failed to create link." }
+    }
+
+    if (customCode) {
+      return {
+        code: null,
+        error: `The short code "${customCode}" is already taken. Please choose another.`,
+      }
+    }
+  }
+
+  return { code: null, error: "Could not generate a unique short code. Please try again." }
+}
+
 export interface CreatedLinkData {
   url: string
   code: string
@@ -75,6 +113,15 @@ export default function GenerateLinkForm({
     return null
   }
 
+  const handleReset = () => {
+    setOriginalUrl("")
+    setShortCode("")
+    setIsActive(true)
+    setCreatedLink(null)
+    setCopied(false)
+    setErrorMessage(null)
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
@@ -88,60 +135,37 @@ export default function GenerateLinkForm({
     const destination = originalUrl.trim()
     setIsSubmitting(true)
     try {
-      const attempts = customCode ? 1 : MAX_GENERATE_ATTEMPTS
-      for (let i = 0; i < attempts; i++) {
-        const code = customCode || generateShortCode()
-        const { error } = await supabase.from("links").insert({
-          original_url: destination,
-          short_code: code,
-          is_active: isActive,
-        })
-
-        if (!error) {
-          const newRecord = {
-            original_url: destination,
-            short_code: code,
-            expires_at: null,
-            is_active: isActive,
-            created_at: new Date().toISOString(),
-          }
-
-          setOriginalUrl("")
-          setShortCode("")
-          setIsActive(true)
-          setErrorMessage(null)
-
-          if (onSuccess) {
-            onSuccess(newRecord)
-          }
-
-          if (onClose) {
-            onClose()
-            return
-          }
-
-          setCreatedLink({
-            url: `${window.location.origin}/l/${code}`,
-            code,
-            originalUrl: destination,
-            isActive,
-          })
-          setCopied(false)
-          return
-        }
-
-        if (error.code !== UNIQUE_VIOLATION) {
-          setErrorMessage(error.message || "Failed to create link.")
-          return
-        }
-
-        if (customCode) {
-          setErrorMessage(`The short code "${customCode}" is already taken. Please choose another.`)
-          return
-        }
+      const { code, error } = await insertShortLink(destination, customCode, isActive)
+      if (error || !code) {
+        setErrorMessage(error || "Failed to create link.")
+        return
       }
 
-      setErrorMessage("Could not generate a unique short code. Please try again.")
+      const newRecord = {
+        original_url: destination,
+        short_code: code,
+        expires_at: null,
+        is_active: isActive,
+        created_at: new Date().toISOString(),
+      }
+
+      handleReset()
+
+      if (onSuccess) {
+        onSuccess(newRecord)
+      }
+
+      if (onClose) {
+        onClose()
+        return
+      }
+
+      setCreatedLink({
+        url: `${window.location.origin}/l/${code}`,
+        code,
+        originalUrl: destination,
+        isActive,
+      })
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Unexpected error creating link.")
     } finally {
@@ -159,15 +183,6 @@ export default function GenerateLinkForm({
       console.error("Failed to copy short link:", error)
       setCopied(false)
     }
-  }
-
-  const handleReset = () => {
-    setOriginalUrl("")
-    setShortCode("")
-    setIsActive(true)
-    setCreatedLink(null)
-    setCopied(false)
-    setErrorMessage(null)
   }
 
   const formContent = (
@@ -302,7 +317,7 @@ export default function GenerateLinkForm({
 
       {/* Standalone Result Card (Only rendered when not operating in a modal) */}
       {!isModal && createdLink && (
-        <div className="mt-8 relative group/success" role="status">
+        <output className="block mt-8 relative group/success">
           <div className="absolute inset-0 bg-black rounded-3xl transform translate-x-3 translate-y-3 pointer-events-none" />
           <div className="relative bg-white border-2 border-black rounded-3xl p-6 space-y-5">
             <div className="flex items-center justify-between border-b-2 border-gray-100 pb-3">
@@ -355,24 +370,30 @@ export default function GenerateLinkForm({
               />
             </div>
           </div>
-        </div>
+        </output>
       )}
     </div>
   )
 
   if (isModal) {
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        open
         aria-label="Create Short Link Modal"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto"
-        onClick={onClose}
+        className="fixed inset-0 z-50 m-0 flex h-full w-full max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4 overflow-y-auto"
       >
-        <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md my-8">
+        {/* Backdrop button for accessible dismissal */}
+        <button
+          type="button"
+          aria-label="Close dialog"
+          tabIndex={-1}
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm border-0 cursor-default"
+          onClick={onClose}
+        />
+        <div className="relative z-10 w-full max-w-md my-8">
           {formContent}
         </div>
-      </div>
+      </dialog>
     )
   }
 

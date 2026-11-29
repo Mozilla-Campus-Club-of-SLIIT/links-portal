@@ -164,23 +164,22 @@ export default function LinksTable() {
       </div>
 
       {successNotification && (
-        <div
-          role="status"
-          className="mb-5 flex items-center justify-between rounded-xl border-2 border-black bg-green-100 px-4 py-3 text-sm font-bold text-green-900 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] animate-in fade-in duration-200"
-        >
-          <div className="flex items-center gap-2">
-            <FontAwesomeIcon icon={faCheck} className="text-green-700" />
-            <span>{successNotification}</span>
+        <output className="block mb-5">
+          <div className="flex items-center justify-between rounded-xl border-2 border-black bg-green-100 px-4 py-3 text-sm font-bold text-green-900 shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] animate-in fade-in duration-200">
+            <div className="flex items-center gap-2">
+              <FontAwesomeIcon icon={faCheck} className="text-green-700" />
+              <span>{successNotification}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSuccessNotification(null)}
+              aria-label="Dismiss notification"
+              className="text-green-800 hover:text-black cursor-pointer"
+            >
+              <FontAwesomeIcon icon={faXmark} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setSuccessNotification(null)}
-            aria-label="Dismiss notification"
-            className="text-green-800 hover:text-black cursor-pointer"
-          >
-            <FontAwesomeIcon icon={faXmark} />
-          </button>
-        </div>
+        </output>
       )}
 
       {errorMessage && (
@@ -243,14 +242,14 @@ export default function LinksTable() {
                       colSpan={4}
                       className="px-5 py-10 text-center text-sm font-medium text-gray-600"
                     >
-                      <span role="status" className="inline-flex items-center gap-2">
+                      <output className="inline-flex items-center gap-2">
                         <FontAwesomeIcon
                           aria-hidden="true"
                           icon={faSpinner}
                           className="animate-spin"
                         />
                         Loading links...
-                      </span>
+                      </output>
                     </td>
                   </tr>
                 ) : errorMessage ? (
@@ -358,17 +357,20 @@ export default function LinksTable() {
 
       {/* QR Code Modal */}
       {selectedQrLink && (
-        <div
-          role="dialog"
-          aria-modal="true"
+        <dialog
+          open
           aria-labelledby="qr-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={() => setSelectedQrLink(null)}
+          className="fixed inset-0 z-50 m-0 flex h-full w-full max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4 animate-in fade-in duration-200"
         >
-          <div
-            className="relative w-full max-w-sm rounded-3xl border-2 border-black bg-white p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]"
-            onClick={(e) => e.stopPropagation()}
-          >
+          {/* Backdrop button for accessible dismissal */}
+          <button
+            type="button"
+            aria-label="Close QR Modal"
+            tabIndex={-1}
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm border-0 cursor-default"
+            onClick={() => setSelectedQrLink(null)}
+          />
+          <div className="relative z-10 w-full max-w-sm rounded-3xl border-2 border-black bg-white p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]">
             <div className="flex items-center justify-between mb-4 border-b-2 border-black/10 pb-3">
               <div className="flex items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-black bg-orange-100 text-black">
@@ -395,7 +397,7 @@ export default function LinksTable() {
               />
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* Create Link Modal */}
