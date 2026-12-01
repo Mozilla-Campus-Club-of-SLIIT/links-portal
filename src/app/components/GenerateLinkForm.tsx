@@ -11,6 +11,7 @@ import {
   faRotateRight,
   faTriangleExclamation,
   faXmark,
+  faCalendarDays,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
 import QRCodeDisplay from "./QRCodeDisplay"
@@ -27,6 +28,32 @@ function generateShortCode(length = SLUG_LENGTH): string {
   return Array.from(bytes, (b) => SLUG_ALPHABET[b % SLUG_ALPHABET.length]).join("")
 }
 
+function getMinDateTimeLocal(): string {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, "0")
+  const day = String(now.getDate()).padStart(2, "0")
+  const hours = String(now.getHours()).padStart(2, "0")
+  const minutes = String(now.getMinutes()).padStart(2, "0")
+  return `${year}-${month}-${day}T${hours}:${minutes}`
+}
+
+function resolveExpiresAt(
+  hasExpiration: boolean,
+  expiresAt: string,
+): { value: string | null; error: string | null } {
+  if (!hasExpiration || !expiresAt) {
+    return { value: null, error: null }
+  }
+
+  const parsedDate = new Date(expiresAt)
+  if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now()) {
+    return { value: null, error: "Expiration date and time must be in the future." }
+  }
+
+  return { value: parsedDate.toISOString(), error: null }
+}
+
 interface InsertResult {
   code: string | null
   error: string | null
@@ -36,6 +63,7 @@ async function insertShortLink(
   destination: string,
   customCode: string,
   isActive: boolean,
+  expiresAt: string | null,
 ): Promise<InsertResult> {
   const attempts = customCode ? 1 : MAX_GENERATE_ATTEMPTS
   for (let i = 0; i < attempts; i++) {
@@ -44,6 +72,7 @@ async function insertShortLink(
       original_url: destination,
       short_code: code,
       is_active: isActive,
+      expires_at: expiresAt,
     })
 
     if (!error) {
@@ -92,6 +121,8 @@ export default function GenerateLinkForm({
   const [originalUrl, setOriginalUrl] = useState("")
   const [shortCode, setShortCode] = useState("")
   const [isActive, setIsActive] = useState(true)
+  const [hasExpiration, setHasExpiration] = useState(false)
+  const [expiresAt, setExpiresAt] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [createdLink, setCreatedLink] = useState<CreatedLinkData | null>(null)
@@ -117,9 +148,19 @@ export default function GenerateLinkForm({
     setOriginalUrl("")
     setShortCode("")
     setIsActive(true)
+    setHasExpiration(false)
+    setExpiresAt("")
     setCreatedLink(null)
     setCopied(false)
     setErrorMessage(null)
+  }
+
+  const handleToggleExpiration = () => {
+    const next = !hasExpiration
+    setHasExpiration(next)
+    if (!next) {
+      setExpiresAt("")
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -128,14 +169,30 @@ export default function GenerateLinkForm({
 
     const customCode = shortCode.trim()
     if (customCode && !CUSTOM_CODE_PATTERN.test(customCode)) {
-      setErrorMessage("Custom short code may only contain letters, numbers, hyphens and underscores.")
+      setErrorMessage(
+        "Custom short code may only contain letters, numbers, hyphens and underscores.",
+      )
+      return
+    }
+
+    const { value: resolvedExpiresAt, error: expirationError } = resolveExpiresAt(
+      hasExpiration,
+      expiresAt,
+    )
+    if (expirationError) {
+      setErrorMessage(expirationError)
       return
     }
 
     const destination = originalUrl.trim()
     setIsSubmitting(true)
     try {
-      const { code, error } = await insertShortLink(destination, customCode, isActive)
+      const { code, error } = await insertShortLink(
+        destination,
+        customCode,
+        isActive,
+        resolvedExpiresAt,
+      )
       if (error || !code) {
         setErrorMessage(error || "Failed to create link.")
         return
@@ -144,7 +201,7 @@ export default function GenerateLinkForm({
       const newRecord = {
         original_url: destination,
         short_code: code,
-        expires_at: null,
+        expires_at: resolvedExpiresAt,
         is_active: isActive,
         created_at: new Date().toISOString(),
       }
@@ -215,7 +272,10 @@ export default function GenerateLinkForm({
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Destination URL */}
           <div className="space-y-1.5">
-            <label htmlFor="original_url" className="block text-xs font-bold uppercase tracking-wider text-black">
+            <label
+              htmlFor="original_url"
+              className="block text-xs font-bold uppercase tracking-wider text-black"
+            >
               Destination URL <span className="text-orange-500">*</span>
             </label>
             <div className="relative group">
@@ -236,8 +296,12 @@ export default function GenerateLinkForm({
 
           {/* Short Code (Optional) */}
           <div className="space-y-1.5">
-            <label htmlFor="short_code" className="block text-xs font-bold uppercase tracking-wider text-black">
-              Custom Short Code <span className="text-gray-500 font-normal lowercase">(optional)</span>
+            <label
+              htmlFor="short_code"
+              className="block text-xs font-bold uppercase tracking-wider text-black"
+            >
+              Custom Short Code{" "}
+              <span className="text-gray-500 font-normal lowercase">(optional)</span>
             </label>
             <div className="relative group">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-black">
@@ -260,7 +324,10 @@ export default function GenerateLinkForm({
           {/* Active Status Toggle */}
           <div className="flex items-center justify-between p-3.5 bg-white border-2 border-black rounded-xl hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] transition-shadow">
             <div>
-              <label htmlFor="is_active" className="block text-xs font-bold uppercase tracking-wider text-black cursor-pointer">
+              <label
+                htmlFor="is_active"
+                className="block text-xs font-bold uppercase tracking-wider text-black cursor-pointer"
+              >
                 Active Status
               </label>
               <p className="text-[11px] text-gray-600 font-medium mt-0.5">
@@ -284,13 +351,77 @@ export default function GenerateLinkForm({
                 }`}
               >
                 {isActive && (
-                  <FontAwesomeIcon
-                    icon={faCheck}
-                    className="text-[9px] text-orange-500"
-                  />
+                  <FontAwesomeIcon icon={faCheck} className="text-[9px] text-orange-500" />
                 )}
               </span>
             </button>
+          </div>
+
+          {/* Expiration Date Toggle & Input */}
+          <div className="p-3.5 bg-white border-2 border-black rounded-xl hover:shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] transition-shadow space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <label
+                  htmlFor="has_expiration"
+                  className="block text-xs font-bold uppercase tracking-wider text-black cursor-pointer"
+                >
+                  Set Expiration Date
+                </label>
+                <p
+                  id="has_expiration_help"
+                  className="text-[11px] text-gray-600 font-medium mt-0.5"
+                >
+                  Default is &quot;Never&quot;. Enable this to automatically expire the link.
+                </p>
+              </div>
+              <button
+                type="button"
+                id="has_expiration"
+                role="switch"
+                aria-checked={hasExpiration}
+                aria-describedby="has_expiration_help"
+                onClick={handleToggleExpiration}
+                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-300 ease-in-out focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-1 ${
+                  hasExpiration ? "bg-orange-500" : "bg-gray-300 hover:bg-gray-400"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`flex h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-300 ease-in-out items-center justify-center ${
+                    hasExpiration ? "translate-x-5" : "translate-x-0"
+                  }`}
+                >
+                  {hasExpiration && (
+                    <FontAwesomeIcon icon={faCheck} className="text-[9px] text-orange-500" />
+                  )}
+                </span>
+              </button>
+            </div>
+
+            {hasExpiration && (
+              <div className="space-y-1.5 pt-3 border-t-2 border-dashed border-gray-200">
+                <label
+                  htmlFor="expires_at"
+                  className="block text-xs font-bold uppercase tracking-wider text-black"
+                >
+                  Expiration Date &amp; Time <span className="text-orange-500">*</span>
+                </label>
+                <div className="relative group">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-black">
+                    <FontAwesomeIcon icon={faCalendarDays} className="text-sm" aria-hidden="true" />
+                  </div>
+                  <input
+                    type="datetime-local"
+                    id="expires_at"
+                    required
+                    min={getMinDateTimeLocal()}
+                    value={expiresAt}
+                    onChange={(e) => setExpiresAt(e.target.value)}
+                    className="w-full pl-10 pr-3.5 py-2.5 bg-white border-2 border-black rounded-xl outline-none focus:shadow-[3px_3px_0px_0px_rgba(249,115,22,1)] transition-shadow text-black text-sm font-medium"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {errorMessage && (
@@ -390,9 +521,7 @@ export default function GenerateLinkForm({
           className="fixed inset-0 bg-black/60 backdrop-blur-sm border-0 cursor-default"
           onClick={onClose}
         />
-        <div className="relative z-10 w-full max-w-md my-8">
-          {formContent}
-        </div>
+        <div className="relative z-10 w-full max-w-md my-8">{formContent}</div>
       </dialog>
     )
   }
