@@ -23,10 +23,10 @@ interface LinkRecord {
   created_at: string
 }
 
-// ── Pagination: number of links shown per page ──
+// Pagination: number of links shown per page
 const ITEMS_PER_PAGE = 10
 
-// ── Pagination: shared style for the Previous / Next buttons ──
+// Pagination: shared style for the Previous / Next buttons
 const paginationButtonClass =
   "rounded-md border-2 border-black bg-white px-3 py-1 text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
 
@@ -52,13 +52,13 @@ export default function LinksTable() {
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
 
-  // ── Pagination: state and derived values (start) 
+  // Pagination: state and derived values (start)
   const [currentPage, setCurrentPage] = useState(1)
 
   // At least 1 page, so an empty table never shows "Page 1 of 0"
   const totalPages = Math.max(1, Math.ceil(links.length / ITEMS_PER_PAGE))
 
-  // Keep the page in range if the list shrinks (e.g. future status filter)
+  // Keep the page in range if the list shrinks
   const page = Math.min(currentPage, totalPages)
 
   const startIndex = (page - 1) * ITEMS_PER_PAGE
@@ -78,7 +78,7 @@ export default function LinksTable() {
     setCurrentPage(Math.min(page + 1, totalPages))
   }
 
-  // ── Pagination: state and derived values (end) 
+  // Pagination: state and derived values (end) 
 
   useEffect(() => {
     let isMounted = true
@@ -390,7 +390,7 @@ export default function LinksTable() {
         </div>
       </div>
 
-      {/* ── Pagination: controls (start) ── */}
+      {/* Pagination: controls (start) */}
       {showPagination && (
         <nav
           aria-label="Links pagination"
@@ -425,7 +425,7 @@ export default function LinksTable() {
           </div>
         </nav>
       )}
-      {/* ── Pagination: controls (end) ── */}
+      {/* Pagination: controls (end) */}
 
       {/* QR Code Modal */}
       {selectedQrLink && (
