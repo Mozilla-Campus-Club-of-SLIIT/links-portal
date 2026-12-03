@@ -67,7 +67,7 @@ function matchesSearch(link: LinkRecord, needle: string): boolean {
   )
 }
 
-// Case-insensitive "contains" match on the original URL or the short code.
+// Keep links that match BOTH the status filter and the search text (case-insensitive).
 function filterLinks(links: LinkRecord[], query: string, status: StatusFilter): LinkRecord[] {
   const needle = query.trim().toLowerCase()
   if (!needle && status === "all") return links
@@ -340,28 +340,27 @@ export default function LinksTable() {
       )}
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-sm">
+          <label htmlFor="links-search" className="sr-only">
+            Search links by original URL or short code
+          </label>
+          <FontAwesomeIcon
+            aria-hidden="true"
+            icon={faMagnifyingGlass}
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
+          />
+          <input
+            id="links-search"
+            type="search"
+            value={search}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="Search by URL or short code"
+            autoComplete="off"
+            className="w-full rounded-xl border-2 border-black bg-white py-2 pl-9 pr-3 text-sm font-medium text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] placeholder:text-gray-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+          />
+        </div>
 
-      <div className="relative w-full sm:max-w-sm">
-        <label htmlFor="links-search" className="sr-only">
-          Search links by original URL or short code
-        </label>
-        <FontAwesomeIcon
-          aria-hidden="true"
-          icon={faMagnifyingGlass}
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
-        />
-        <input
-          id="links-search"
-          type="search"
-          value={search}
-          onChange={(e) => handleSearchChange(e.target.value)}
-          placeholder="Search by URL or short code"
-          autoComplete="off"
-          className="w-full rounded-xl border-2 border-black bg-white py-2 pl-9 pr-3 text-sm font-medium text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] placeholder:text-gray-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
-        />
-      </div>
-
-      {/* status filter dropdown */}
+        {/* status filter dropdown */}
         <div className="flex items-center gap-2">
           <label htmlFor="links-status-filter" className="text-sm font-bold text-black">
             Status
@@ -379,7 +378,6 @@ export default function LinksTable() {
             ))}
           </select>
         </div>
-
       </div>
 
       <div className="relative isolate">
