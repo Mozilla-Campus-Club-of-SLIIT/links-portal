@@ -23,6 +23,13 @@ interface LinkRecord {
   created_at: string
 }
 
+// ── Pagination: number of links shown per page ──
+const ITEMS_PER_PAGE = 10
+
+// ── Pagination: shared style for the Previous / Next buttons ──
+const paginationButtonClass =
+  "rounded-md border-2 border-black bg-white px-3 py-1 text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
+
 function formatExpiration(expiresAt: string | null) {
   if (!expiresAt) return "Never"
 
@@ -44,6 +51,34 @@ export default function LinksTable() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
+
+  // ── Pagination: state and derived values (start) 
+  const [currentPage, setCurrentPage] = useState(1)
+
+  // At least 1 page, so an empty table never shows "Page 1 of 0"
+  const totalPages = Math.max(1, Math.ceil(links.length / ITEMS_PER_PAGE))
+
+  // Keep the page in range if the list shrinks (e.g. future status filter)
+  const page = Math.min(currentPage, totalPages)
+
+  const startIndex = (page - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+
+  // Links shown on the current page
+  const paginatedLinks = links.slice(startIndex, endIndex)
+
+  // Only show the pagination bar when there are links to page through
+  const showPagination = !isLoading && !errorMessage && links.length > 0
+
+  const handlePrevious = () => {
+    setCurrentPage(Math.max(page - 1, 1))
+  }
+
+  const handleNext = () => {
+    setCurrentPage(Math.min(page + 1, totalPages))
+  }
+
+  // ── Pagination: state and derived values (end) 
 
   useEffect(() => {
     let isMounted = true
@@ -271,7 +306,7 @@ export default function LinksTable() {
                     </td>
                   </tr>
                 ) : (
-                  links.map((link) => (
+                  paginatedLinks.map((link) => (
                     <tr key={link.short_code} className="hover:bg-orange-50">
                       <td className="max-w-sm px-5 py-4">
                         <a
@@ -355,6 +390,43 @@ export default function LinksTable() {
         </div>
       </div>
 
+      {/* ── Pagination: controls (start) ── */}
+      {showPagination && (
+        <nav
+          aria-label="Links pagination"
+          className="mt-8 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="font-mono text-sm font-bold text-gray-600" aria-live="polite">
+            Showing {startIndex + 1}–{Math.min(endIndex, links.length)} of {links.length} links
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrevious}
+              disabled={page === 1}
+              className={paginationButtonClass}
+            >
+              Previous
+            </button>
+
+            <span className="px-2 font-mono text-sm font-bold text-black">
+              Page {page} of {totalPages}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={page === totalPages}
+              className={paginationButtonClass}
+            >
+              Next
+            </button>
+          </div>
+        </nav>
+      )}
+      {/* ── Pagination: controls (end) ── */}
+
       {/* QR Code Modal */}
       {selectedQrLink && (
         <dialog
@@ -406,6 +478,7 @@ export default function LinksTable() {
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={(newLink) => {
           setLinks((prev) => [newLink, ...prev])
+          setCurrentPage(1)
           setSuccessNotification(`Short link "/l/${newLink.short_code}" created successfully!`)
           setTimeout(() => setSuccessNotification(null), 4000)
         }}
