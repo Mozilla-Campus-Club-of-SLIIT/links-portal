@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faCheck,
@@ -10,6 +10,7 @@ import {
   faSpinner,
   faTriangleExclamation,
   faXmark,
+  faMagnifyingGlass,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
 import QRCodeDisplay from "@/app/components/QRCodeDisplay"
@@ -41,6 +42,55 @@ function formatExpiration(expiresAt: string | null) {
   }).format(new Date(expiresAt))
 }
 
+// Case-insensitive "contains" match on the original URL or the short code.
+function filterLinks(links: LinkRecord[], query: string): LinkRecord[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return links
+
+  return links.filter(
+    (link) =>
+      link.original_url.toLowerCase().includes(needle) ||
+      link.short_code.toLowerCase().includes(needle),
+  )
+}
+
+// Picks the message to show instead of table rows, or null when there are rows to show.
+// Replaces the nested ternary in <tbody> so the component stays simple.
+function getTableMessage(
+  isLoading: boolean,
+  hasError: boolean,
+  totalLinks: number,
+  matchingLinks: number,
+): string | null {
+  if (isLoading) return "Loading links..."
+  if (hasError) return "Links are unavailable right now."
+  if (totalLinks === 0)
+    return 'No links created yet. Click "Create Link" above to generate your first link!'
+  if (matchingLinks === 0) return "No links found matching your search."
+  return null
+}
+
+// A single full-width row for the loading, error and empty states.
+function TableMessageRow({
+  message,
+  isLoading,
+}: Readonly<{ message: string; isLoading: boolean }>) {
+  return (
+    <tr>
+      <td colSpan={4} className="px-5 py-10 text-center text-sm font-medium text-gray-600">
+        {isLoading ? (
+          <output className="inline-flex items-center gap-2">
+            <FontAwesomeIcon aria-hidden="true" icon={faSpinner} className="animate-spin" />
+            {message}
+          </output>
+        ) : (
+          message
+        )}
+      </td>
+    </tr>
+  )
+}
+
 export default function LinksTable() {
   const [links, setLinks] = useState<LinkRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -52,11 +102,17 @@ export default function LinksTable() {
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
 
+  // Search text typed by the user
+  const [search, setSearch] = useState("")
+
+  // Links matching the search, recalculated only when the links or the search text change
+  const filteredLinks = useMemo(() => filterLinks(links, search), [links, search])
+
   // Pagination: state and derived values (start)
   const [currentPage, setCurrentPage] = useState(1)
 
   // At least 1 page, so an empty table never shows "Page 1 of 0"
-  const totalPages = Math.max(1, Math.ceil(links.length / ITEMS_PER_PAGE))
+  const totalPages = Math.max(1, Math.ceil(filteredLinks.length / ITEMS_PER_PAGE))
 
   // Keep the page in range if the list shrinks
   const page = Math.min(currentPage, totalPages)
@@ -65,10 +121,21 @@ export default function LinksTable() {
   const endIndex = startIndex + ITEMS_PER_PAGE
 
   // Links shown on the current page
-  const paginatedLinks = links.slice(startIndex, endIndex)
+  const paginatedLinks = useMemo(
+    () => filteredLinks.slice(startIndex, endIndex),
+    [filteredLinks, startIndex, endIndex],
+  )
+
+  // Message shown instead of rows (loading, error, no links, no matches), or null
+  const tableMessage = getTableMessage(
+    isLoading,
+    errorMessage !== null,
+    links.length,
+    filteredLinks.length,
+  )
 
   // Only show the pagination bar when there are links to page through
-  const showPagination = !isLoading && !errorMessage && links.length > 0
+  const showPagination = tableMessage === null
 
   const handlePrevious = () => {
     setCurrentPage(Math.max(page - 1, 1))
@@ -78,7 +145,13 @@ export default function LinksTable() {
     setCurrentPage(Math.min(page + 1, totalPages))
   }
 
-  // Pagination: state and derived values (end) 
+  // Pagination: state and derived values (end)
+
+  // Update the search text; a new search always starts from the first page
+  const handleSearchChange = (value: string) => {
+    setSearch(value)
+    setCurrentPage(1)
+  }
 
   useEffect(() => {
     let isMounted = true
@@ -143,9 +216,7 @@ export default function LinksTable() {
 
     setLinks((currentLinks) =>
       currentLinks.map((item) =>
-        item.short_code === link.short_code
-          ? { ...item, is_active: newStatus }
-          : item,
+        item.short_code === link.short_code ? { ...item, is_active: newStatus } : item,
       ),
     )
 
@@ -161,9 +232,7 @@ export default function LinksTable() {
 
       setLinks((currentLinks) =>
         currentLinks.map((item) =>
-          item.short_code === link.short_code
-            ? { ...item, is_active: link.is_active }
-            : item,
+          item.short_code === link.short_code ? { ...item, is_active: link.is_active } : item,
         ),
       )
       setUpdateError("Could not update the link status. Please try again.")
@@ -228,11 +297,34 @@ export default function LinksTable() {
       )}
 
       {updateError && (
-        <div role="alert" className="mb-5 rounded-xl border-2 border-red-700 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
+        <div
+          role="alert"
+          className="mb-5 rounded-xl border-2 border-red-700 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800"
+        >
           <FontAwesomeIcon aria-hidden="true" icon={faTriangleExclamation} className="mr-2" />
           {updateError}
         </div>
       )}
+
+      <div className="relative mb-6 w-full sm:max-w-sm">
+        <label htmlFor="links-search" className="sr-only">
+          Search links by original URL or short code
+        </label>
+        <FontAwesomeIcon
+          aria-hidden="true"
+          icon={faMagnifyingGlass}
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
+        />
+        <input
+          id="links-search"
+          type="search"
+          value={search}
+          onChange={(e) => handleSearchChange(e.target.value)}
+          placeholder="Search by URL or short code"
+          autoComplete="off"
+          className="w-full rounded-xl border-2 border-black bg-white py-2 pl-9 pr-3 text-sm font-medium text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] placeholder:text-gray-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+        />
+      </div>
 
       <div className="relative isolate">
         <div
@@ -271,40 +363,8 @@ export default function LinksTable() {
                 </tr>
               </thead>
               <tbody className="divide-y-2 divide-black/10">
-                {isLoading ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm font-medium text-gray-600"
-                    >
-                      <output className="inline-flex items-center gap-2">
-                        <FontAwesomeIcon
-                          aria-hidden="true"
-                          icon={faSpinner}
-                          className="animate-spin"
-                        />
-                        Loading links...
-                      </output>
-                    </td>
-                  </tr>
-                ) : errorMessage ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm font-medium text-gray-600"
-                    >
-                      Links are unavailable right now.
-                    </td>
-                  </tr>
-                ) : links.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm font-medium text-gray-600"
-                    >
-                      No links created yet. Click &quot;Create Link&quot; above to generate your first link!
-                    </td>
-                  </tr>
+                {tableMessage ? (
+                  <TableMessageRow message={tableMessage} isLoading={isLoading} />
                 ) : (
                   paginatedLinks.map((link) => (
                     <tr key={link.short_code} className="hover:bg-orange-50">
@@ -342,7 +402,11 @@ export default function LinksTable() {
                             title="View QR Code"
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
                           >
-                            <FontAwesomeIcon aria-hidden="true" icon={faQrcode} className="h-3.5 w-3.5" />
+                            <FontAwesomeIcon
+                              aria-hidden="true"
+                              icon={faQrcode}
+                              className="h-3.5 w-3.5"
+                            />
                           </button>
 
                           <a
@@ -369,7 +433,9 @@ export default function LinksTable() {
                           disabled={updatingCode !== null}
                           onClick={() => toggleLinkStatus(link)}
                           className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-wait disabled:opacity-60 cursor-pointer ${
-                            link.is_active ? "bg-green-200 text-black hover:bg-green-300" : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                            link.is_active
+                              ? "bg-green-200 text-black hover:bg-green-300"
+                              : "bg-gray-200 text-gray-700 hover:bg-gray-300"
                           }`}
                         >
                           <span
@@ -397,7 +463,8 @@ export default function LinksTable() {
           className="mt-8 flex flex-wrap items-center justify-between gap-3"
         >
           <p className="font-mono text-sm font-bold text-gray-600" aria-live="polite">
-            Showing {startIndex + 1}–{Math.min(endIndex, links.length)} of {links.length} links
+            Showing {startIndex + 1}–{Math.min(endIndex, filteredLinks.length)} of{" "}
+            {filteredLinks.length} links
           </p>
 
           <div className="flex items-center gap-2">
