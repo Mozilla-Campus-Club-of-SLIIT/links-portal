@@ -42,16 +42,37 @@ function formatExpiration(expiresAt: string | null) {
   }).format(new Date(expiresAt))
 }
 
-// Case-insensitive "contains" match on the original URL or the short code.
-function filterLinks(links: LinkRecord[], query: string): LinkRecord[] {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return links
+// The three status filter options. Only these values are allowed.
+type StatusFilter = "all" | "active" | "inactive"
 
-  return links.filter(
-    (link) =>
-      link.original_url.toLowerCase().includes(needle) ||
-      link.short_code.toLowerCase().includes(needle),
+// Dropdown options: `value` is used in code, `label` is shown to the user
+const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active Only" },
+  { value: "inactive", label: "Inactive Only" },
+]
+
+// Does the link match the selected status?
+function matchesStatus(link: LinkRecord, status: StatusFilter): boolean {
+  if (status === "all") return true
+  return link.is_active === (status === "active")
+}
+
+// Does the link match the (already trimmed + lowercased) search text?
+function matchesSearch(link: LinkRecord, needle: string): boolean {
+  if (!needle) return true
+  return (
+    link.original_url.toLowerCase().includes(needle) ||
+    link.short_code.toLowerCase().includes(needle)
   )
+}
+
+// Case-insensitive "contains" match on the original URL or the short code.
+function filterLinks(links: LinkRecord[], query: string, status: StatusFilter): LinkRecord[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle && status === "all") return links
+
+  return links.filter((link) => matchesStatus(link, status) && matchesSearch(link, needle))
 }
 
 // Picks the message to show instead of table rows, or null when there are rows to show.
@@ -105,8 +126,14 @@ export default function LinksTable() {
   // Search text typed by the user
   const [search, setSearch] = useState("")
 
-  // Links matching the search, recalculated only when the links or the search text change
-  const filteredLinks = useMemo(() => filterLinks(links, search), [links, search])
+  // Selected status filter; "All" by default
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+
+  // Links matching the search AND the status filter, recalculated only when one of them changes
+  const filteredLinks = useMemo(
+    () => filterLinks(links, search, statusFilter),
+    [links, search, statusFilter],
+  )
 
   // Pagination: state and derived values (start)
   const [currentPage, setCurrentPage] = useState(1)
@@ -150,6 +177,12 @@ export default function LinksTable() {
   // Update the search text; a new search always starts from the first page
   const handleSearchChange = (value: string) => {
     setSearch(value)
+    setCurrentPage(1)
+  }
+
+  // Change the status filter; a new filter always starts from the first page
+  const handleStatusChange = (value: StatusFilter) => {
+    setStatusFilter(value)
     setCurrentPage(1)
   }
 
@@ -306,7 +339,9 @@ export default function LinksTable() {
         </div>
       )}
 
-      <div className="relative mb-6 w-full sm:max-w-sm">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+
+      <div className="relative w-full sm:max-w-sm">
         <label htmlFor="links-search" className="sr-only">
           Search links by original URL or short code
         </label>
@@ -324,6 +359,27 @@ export default function LinksTable() {
           autoComplete="off"
           className="w-full rounded-xl border-2 border-black bg-white py-2 pl-9 pr-3 text-sm font-medium text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] placeholder:text-gray-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
         />
+      </div>
+
+      {/* status filter dropdown */}
+        <div className="flex items-center gap-2">
+          <label htmlFor="links-status-filter" className="text-sm font-bold text-black">
+            Status
+          </label>
+          <select
+            id="links-status-filter"
+            value={statusFilter}
+            onChange={(e) => handleStatusChange(e.target.value as StatusFilter)}
+            className="rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+          >
+            {STATUS_FILTERS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
       </div>
 
       <div className="relative isolate">
