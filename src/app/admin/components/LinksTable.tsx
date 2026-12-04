@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faCheck,
@@ -10,6 +10,7 @@ import {
   faSpinner,
   faTriangleExclamation,
   faXmark,
+  faMagnifyingGlass,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
 import QRCodeDisplay from "@/app/components/QRCodeDisplay"
@@ -23,6 +24,13 @@ interface LinkRecord {
   created_at: string
 }
 
+// Pagination: number of links shown per page
+const ITEMS_PER_PAGE = 10
+
+// Pagination: shared style for the Previous / Next buttons
+const paginationButtonClass =
+  "rounded-md border-2 border-black bg-white px-3 py-1 text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white"
+
 function formatExpiration(expiresAt: string | null) {
   if (!expiresAt) return "Never"
 
@@ -32,6 +40,76 @@ function formatExpiration(expiresAt: string | null) {
     day: "numeric",
     timeZone: "UTC",
   }).format(new Date(expiresAt))
+}
+
+// The three status filter options. Only these values are allowed.
+type StatusFilter = "all" | "active" | "inactive"
+
+// Dropdown options: `value` is used in code, `label` is shown to the user
+const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "active", label: "Active Only" },
+  { value: "inactive", label: "Inactive Only" },
+]
+
+// Does the link match the selected status?
+function matchesStatus(link: LinkRecord, status: StatusFilter): boolean {
+  if (status === "all") return true
+  return link.is_active === (status === "active")
+}
+
+// Does the link match the (already trimmed + lowercased) search text?
+function matchesSearch(link: LinkRecord, needle: string): boolean {
+  if (!needle) return true
+  return (
+    link.original_url.toLowerCase().includes(needle) ||
+    link.short_code.toLowerCase().includes(needle)
+  )
+}
+
+// Keep links that match BOTH the status filter and the search text (case-insensitive).
+function filterLinks(links: LinkRecord[], query: string, status: StatusFilter): LinkRecord[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle && status === "all") return links
+
+  return links.filter((link) => matchesStatus(link, status) && matchesSearch(link, needle))
+}
+
+// Picks the message to show instead of table rows, or null when there are rows to show.
+// Replaces the nested ternary in <tbody> so the component stays simple.
+function getTableMessage(
+  isLoading: boolean,
+  hasError: boolean,
+  totalLinks: number,
+  matchingLinks: number,
+): string | null {
+  if (isLoading) return "Loading links..."
+  if (hasError) return "Links are unavailable right now."
+  if (totalLinks === 0)
+    return 'No links created yet. Click "Create Link" above to generate your first link!'
+  if (matchingLinks === 0) return "No links found matching your search."
+  return null
+}
+
+// A single full-width row for the loading, error and empty states.
+function TableMessageRow({
+  message,
+  isLoading,
+}: Readonly<{ message: string; isLoading: boolean }>) {
+  return (
+    <tr>
+      <td colSpan={4} className="px-5 py-10 text-center text-sm font-medium text-gray-600">
+        {isLoading ? (
+          <output className="inline-flex items-center gap-2">
+            <FontAwesomeIcon aria-hidden="true" icon={faSpinner} className="animate-spin" />
+            {message}
+          </output>
+        ) : (
+          message
+        )}
+      </td>
+    </tr>
+  )
 }
 
 export default function LinksTable() {
@@ -44,6 +122,69 @@ export default function LinksTable() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
+
+  // Search text typed by the user
+  const [search, setSearch] = useState("")
+
+  // Selected status filter; "All" by default
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+
+  // Links matching the search AND the status filter, recalculated only when one of them changes
+  const filteredLinks = useMemo(
+    () => filterLinks(links, search, statusFilter),
+    [links, search, statusFilter],
+  )
+
+  // Pagination: state and derived values (start)
+  const [currentPage, setCurrentPage] = useState(1)
+
+  // At least 1 page, so an empty table never shows "Page 1 of 0"
+  const totalPages = Math.max(1, Math.ceil(filteredLinks.length / ITEMS_PER_PAGE))
+
+  // Keep the page in range if the list shrinks
+  const page = Math.min(currentPage, totalPages)
+
+  const startIndex = (page - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+
+  // Links shown on the current page
+  const paginatedLinks = useMemo(
+    () => filteredLinks.slice(startIndex, endIndex),
+    [filteredLinks, startIndex, endIndex],
+  )
+
+  // Message shown instead of rows (loading, error, no links, no matches), or null
+  const tableMessage = getTableMessage(
+    isLoading,
+    errorMessage !== null,
+    links.length,
+    filteredLinks.length,
+  )
+
+  // Only show the pagination bar when there are links to page through
+  const showPagination = tableMessage === null
+
+  const handlePrevious = () => {
+    setCurrentPage(Math.max(page - 1, 1))
+  }
+
+  const handleNext = () => {
+    setCurrentPage(Math.min(page + 1, totalPages))
+  }
+
+  // Pagination: state and derived values (end)
+
+  // Update the search text; a new search always starts from the first page
+  const handleSearchChange = (value: string) => {
+    setSearch(value)
+    setCurrentPage(1)
+  }
+
+  // Change the status filter; a new filter always starts from the first page
+  const handleStatusChange = (value: StatusFilter) => {
+    setStatusFilter(value)
+    setCurrentPage(1)
+  }
 
   useEffect(() => {
     let isMounted = true
@@ -108,9 +249,7 @@ export default function LinksTable() {
 
     setLinks((currentLinks) =>
       currentLinks.map((item) =>
-        item.short_code === link.short_code
-          ? { ...item, is_active: newStatus }
-          : item,
+        item.short_code === link.short_code ? { ...item, is_active: newStatus } : item,
       ),
     )
 
@@ -126,9 +265,7 @@ export default function LinksTable() {
 
       setLinks((currentLinks) =>
         currentLinks.map((item) =>
-          item.short_code === link.short_code
-            ? { ...item, is_active: link.is_active }
-            : item,
+          item.short_code === link.short_code ? { ...item, is_active: link.is_active } : item,
         ),
       )
       setUpdateError("Could not update the link status. Please try again.")
@@ -193,11 +330,55 @@ export default function LinksTable() {
       )}
 
       {updateError && (
-        <div role="alert" className="mb-5 rounded-xl border-2 border-red-700 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
+        <div
+          role="alert"
+          className="mb-5 rounded-xl border-2 border-red-700 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800"
+        >
           <FontAwesomeIcon aria-hidden="true" icon={faTriangleExclamation} className="mr-2" />
           {updateError}
         </div>
       )}
+
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-sm">
+          <label htmlFor="links-search" className="sr-only">
+            Search links by original URL or short code
+          </label>
+          <FontAwesomeIcon
+            aria-hidden="true"
+            icon={faMagnifyingGlass}
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500"
+          />
+          <input
+            id="links-search"
+            type="search"
+            value={search}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="Search by URL or short code"
+            autoComplete="off"
+            className="w-full rounded-xl border-2 border-black bg-white py-2 pl-9 pr-3 text-sm font-medium text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] placeholder:text-gray-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+          />
+        </div>
+
+        {/* status filter dropdown */}
+        <div className="flex items-center gap-2">
+          <label htmlFor="links-status-filter" className="text-sm font-bold text-black">
+            Status
+          </label>
+          <select
+            id="links-status-filter"
+            value={statusFilter}
+            onChange={(e) => handleStatusChange(e.target.value as StatusFilter)}
+            className="rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600"
+          >
+            {STATUS_FILTERS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
       <div className="relative isolate">
         <div
@@ -236,42 +417,10 @@ export default function LinksTable() {
                 </tr>
               </thead>
               <tbody className="divide-y-2 divide-black/10">
-                {isLoading ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm font-medium text-gray-600"
-                    >
-                      <output className="inline-flex items-center gap-2">
-                        <FontAwesomeIcon
-                          aria-hidden="true"
-                          icon={faSpinner}
-                          className="animate-spin"
-                        />
-                        Loading links...
-                      </output>
-                    </td>
-                  </tr>
-                ) : errorMessage ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm font-medium text-gray-600"
-                    >
-                      Links are unavailable right now.
-                    </td>
-                  </tr>
-                ) : links.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-5 py-10 text-center text-sm font-medium text-gray-600"
-                    >
-                      No links created yet. Click &quot;Create Link&quot; above to generate your first link!
-                    </td>
-                  </tr>
+                {tableMessage ? (
+                  <TableMessageRow message={tableMessage} isLoading={isLoading} />
                 ) : (
-                  links.map((link) => (
+                  paginatedLinks.map((link) => (
                     <tr key={link.short_code} className="hover:bg-orange-50">
                       <td className="max-w-sm px-5 py-4">
                         <a
@@ -307,7 +456,11 @@ export default function LinksTable() {
                             title="View QR Code"
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
                           >
-                            <FontAwesomeIcon aria-hidden="true" icon={faQrcode} className="h-3.5 w-3.5" />
+                            <FontAwesomeIcon
+                              aria-hidden="true"
+                              icon={faQrcode}
+                              className="h-3.5 w-3.5"
+                            />
                           </button>
 
                           <a
@@ -334,7 +487,9 @@ export default function LinksTable() {
                           disabled={updatingCode !== null}
                           onClick={() => toggleLinkStatus(link)}
                           className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-wait disabled:opacity-60 cursor-pointer ${
-                            link.is_active ? "bg-green-200 text-black hover:bg-green-300" : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+                            link.is_active
+                              ? "bg-green-200 text-black hover:bg-green-300"
+                              : "bg-gray-200 text-gray-700 hover:bg-gray-300"
                           }`}
                         >
                           <span
@@ -354,6 +509,44 @@ export default function LinksTable() {
           </div>
         </div>
       </div>
+
+      {/* Pagination: controls (start) */}
+      {showPagination && (
+        <nav
+          aria-label="Links pagination"
+          className="mt-8 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="font-mono text-sm font-bold text-gray-600" aria-live="polite">
+            Showing {startIndex + 1}–{Math.min(endIndex, filteredLinks.length)} of{" "}
+            {filteredLinks.length} links
+          </p>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrevious}
+              disabled={page === 1}
+              className={paginationButtonClass}
+            >
+              Previous
+            </button>
+
+            <span className="px-2 font-mono text-sm font-bold text-black">
+              Page {page} of {totalPages}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={page === totalPages}
+              className={paginationButtonClass}
+            >
+              Next
+            </button>
+          </div>
+        </nav>
+      )}
+      {/* Pagination: controls (end) */}
 
       {/* QR Code Modal */}
       {selectedQrLink && (
@@ -406,6 +599,7 @@ export default function LinksTable() {
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={(newLink) => {
           setLinks((prev) => [newLink, ...prev])
+          setCurrentPage(1)
           setSuccessNotification(`Short link "/l/${newLink.short_code}" created successfully!`)
           setTimeout(() => setSuccessNotification(null), 4000)
         }}
