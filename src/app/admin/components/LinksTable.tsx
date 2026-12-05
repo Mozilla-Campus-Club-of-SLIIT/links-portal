@@ -116,9 +116,15 @@ function TableMessageRow({
  // confirmation dialog shown before a link is deleted
 function DeleteConfirmDialog({
   link,
+  isDeleting,
   onCancel,
   onConfirm,
-}: Readonly<{ link: LinkRecord; onCancel: () => void; onConfirm: () => void }>) {
+}: Readonly<{
+  link: LinkRecord
+  isDeleting: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}>) {
   // Close with the Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -133,7 +139,7 @@ function DeleteConfirmDialog({
       open
       aria-labelledby="delete-modal-title"
       aria-describedby="delete-modal-description"
-      className="fixed inset-0 z-50 m-0 flex h-full w-full max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4"
+      className="fixed inset-0 z-50 m-0 flex h-full w-full max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4 animate-in fade-in duration-200"
     >
       {/* Backdrop: clicking outside cancels */}
       <button
@@ -168,17 +174,22 @@ function DeleteConfirmDialog({
           <button
             type="button"
             onClick={onCancel}
+            disabled={isDeleting}
             autoFocus
-            className="rounded-xl border-2 border-black bg-white px-4 py-2 text-sm font-extrabold text-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
+            className="rounded-xl border-2 border-black bg-white px-4 py-2 text-sm font-extrabold text-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="rounded-xl border-2 border-black bg-red-600 px-4 py-2 text-sm font-extrabold text-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer"
+            disabled={isDeleting}
+            className="inline-flex items-center gap-2 rounded-xl border-2 border-black bg-red-600 px-4 py-2 text-sm font-extrabold text-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer disabled:cursor-wait disabled:opacity-70"
           >
-            Delete
+            {isDeleting && (
+              <FontAwesomeIcon aria-hidden="true" icon={faSpinner} className="animate-spin" />
+            )}
+            {isDeleting ? "Deleting..." : "Delete"}
           </button>
         </div>
       </div>
@@ -198,6 +209,9 @@ export default function LinksTable() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
+  
+  // Short code of the link currently being deleted; null when no delete is in progress
+  const [deletingCode, setDeletingCode] = useState<string | null>(null)
 
   // Link waiting for delete confirmation; null when the dialog is closed
   const [linkToDelete, setLinkToDelete] = useState<LinkRecord | null>(null)
@@ -353,16 +367,49 @@ export default function LinksTable() {
     }
   }
 
+  async function deleteLink(link: LinkRecord) {
+    if (deletingCode) return // another delete is still running
 
-  function deleteLink(link: LinkRecord) {
-    console.log("Delete confirmed for:", link.short_code)
+    setDeletingCode(link.short_code) // disables the delete buttons while the request runs
+    setUpdateError(null)
+
+    try {
+      // .select() makes Supabase return the deleted rows,
+      // so we can tell whether anything was actually deleted
+      const { data, error } = await supabase
+        .from("links")
+        .delete()
+        .eq("short_code", link.short_code)
+        .select("short_code")
+
+      if (error) throw error
+      // RLS blocks deletes silently (0 rows, no error), so check the result
+      if (!data || data.length === 0) {
+        throw new Error("No link was deleted. Check the delete permissions.")
+      }
+
+      setLinks((currentLinks) => currentLinks.filter((item) => item.short_code !== link.short_code))
+      setSuccessNotification(`Short link "${link.short_code}" deleted.`)
+      setTimeout(() => setSuccessNotification(null), 4000)
+    } catch (error) {
+      console.error("Failed to delete link:", error)
+      setUpdateError("Could not delete the link. Please try again.")
+    } finally {
+      setDeletingCode(null) // always re-enable the buttons, success or failure
+    }
   }
 
-  // Called by the dialog's Delete button: run the delete, then close the dialog
-  const handleConfirmDelete = () => {
-      if (!linkToDelete) return
-      deleteLink(linkToDelete)
-      setLinkToDelete(null)
+
+  const handleConfirmDelete = async () => {
+    if (!linkToDelete) return // safety check, should never happen
+    await deleteLink(linkToDelete) // the dialog shows "Deleting..." while this runs
+    setLinkToDelete(null) // close the dialog (on success or failure)
+  }
+
+  // Closing the dialog is blocked while the delete request is running
+  const handleCancelDelete = () => {
+    if (deletingCode) return
+    setLinkToDelete(null)
   }
 
   return (
@@ -604,8 +651,9 @@ export default function LinksTable() {
                           type="button"
                           aria-label={`Delete ${link.short_code}`}
                           onClick={() => setLinkToDelete(link)}
+                          disabled={deletingCode !== null} 
                           title="Delete link"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer disabled:cursor-wait disabled:opacity-60"
                         >
                           <FontAwesomeIcon
                             aria-hidden="true"
@@ -710,8 +758,9 @@ export default function LinksTable() {
       {linkToDelete && (
         <DeleteConfirmDialog
           link={linkToDelete}
-          onCancel={() => setLinkToDelete(null)}
-          onConfirm={handleConfirmDelete}
+          isDeleting={deletingCode !== null}
+          onCancel={handleCancelDelete}
+          onConfirm={() => void handleConfirmDelete()}
         />
       )}
 
