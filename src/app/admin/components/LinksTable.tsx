@@ -113,7 +113,7 @@ function TableMessageRow({
   )
 }
 
- // confirmation dialog shown before a link is deleted
+// confirmation dialog shown before a link is deleted
 function DeleteConfirmDialog({
   link,
   isDeleting,
@@ -197,8 +197,6 @@ function DeleteConfirmDialog({
   )
 }
 
-
-
 export default function LinksTable() {
   const [links, setLinks] = useState<LinkRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -209,7 +207,7 @@ export default function LinksTable() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
-  
+
   // Short code of the link currently being deleted; null when no delete is in progress
   const [deletingCode, setDeletingCode] = useState<string | null>(null)
 
@@ -398,7 +396,6 @@ export default function LinksTable() {
       setDeletingCode(null) // always re-enable the buttons, success or failure
     }
   }
-
 
   const handleConfirmDelete = async () => {
     if (!linkToDelete) return // safety check, should never happen
@@ -651,7 +648,7 @@ export default function LinksTable() {
                           type="button"
                           aria-label={`Delete ${link.short_code}`}
                           onClick={() => setLinkToDelete(link)}
-                          disabled={deletingCode !== null} 
+                          disabled={deletingCode !== null}
                           title="Delete link"
                           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer disabled:cursor-wait disabled:opacity-60"
                         >
@@ -754,7 +751,7 @@ export default function LinksTable() {
         </dialog>
       )}
 
-       {/* Delete Confirmation Modal */}
+      {/* Delete Confirmation Modal */}
       {linkToDelete && (
         <DeleteConfirmDialog
           link={linkToDelete}
