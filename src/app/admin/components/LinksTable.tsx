@@ -99,7 +99,7 @@ function TableMessageRow({
 }: Readonly<{ message: string; isLoading: boolean }>) {
   return (
     <tr>
-      <td colSpan={4} className="px-5 py-10 text-center text-sm font-medium text-gray-600">
+      <td colSpan={5} className="px-5 py-10 text-center text-sm font-medium text-gray-600">
         {isLoading ? (
           <output className="inline-flex items-center gap-2">
             <FontAwesomeIcon aria-hidden="true" icon={faSpinner} className="animate-spin" />
@@ -113,6 +113,81 @@ function TableMessageRow({
   )
 }
 
+ // confirmation dialog shown before a link is deleted
+function DeleteConfirmDialog({
+  link,
+  onCancel,
+  onConfirm,
+}: Readonly<{ link: LinkRecord; onCancel: () => void; onConfirm: () => void }>) {
+  // Close with the Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel()
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [onCancel])
+
+  return (
+    <dialog
+      open
+      aria-labelledby="delete-modal-title"
+      aria-describedby="delete-modal-description"
+      className="fixed inset-0 z-50 m-0 flex h-full w-full max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4"
+    >
+      {/* Backdrop: clicking outside cancels */}
+      <button
+        type="button"
+        aria-label="Cancel delete"
+        tabIndex={-1}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm border-0 cursor-default"
+        onClick={onCancel}
+      />
+      <div className="relative z-10 w-full max-w-sm rounded-3xl border-2 border-black bg-white p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]">
+        <div className="mb-4 flex items-center gap-2 border-b-2 border-black/10 pb-3">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-black bg-red-100 text-red-700">
+            <FontAwesomeIcon aria-hidden="true" icon={faTrash} />
+          </span>
+          <h3 id="delete-modal-title" className="text-lg font-extrabold text-black">
+            Delete link?
+          </h3>
+        </div>
+
+        <div id="delete-modal-description" className="mb-6 text-sm font-medium text-gray-700">
+          <p className="mb-3">This will permanently delete the short link:</p>
+          <p className="mb-2 inline-block rounded-md border-2 border-black bg-orange-100 px-2 py-1 font-mono text-sm font-bold text-black break-all">
+            {link.short_code}
+          </p>
+          <p className="truncate text-xs text-gray-500" title={link.original_url}>
+            {link.original_url}
+          </p>
+          <p className="mt-3 font-bold text-red-700">This action cannot be undone.</p>
+        </div>
+
+        <div className="flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            autoFocus
+            className="rounded-xl border-2 border-black bg-white px-4 py-2 text-sm font-extrabold text-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="rounded-xl border-2 border-black bg-red-600 px-4 py-2 text-sm font-extrabold text-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+
+
 export default function LinksTable() {
   const [links, setLinks] = useState<LinkRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -123,6 +198,9 @@ export default function LinksTable() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
+
+  // Link waiting for delete confirmation; null when the dialog is closed
+  const [linkToDelete, setLinkToDelete] = useState<LinkRecord | null>(null)
 
   // Search text typed by the user
   const [search, setSearch] = useState("")
@@ -273,6 +351,18 @@ export default function LinksTable() {
     } finally {
       setUpdatingCode(null)
     }
+  }
+
+
+  function deleteLink(link: LinkRecord) {
+    console.log("Delete confirmed for:", link.short_code)
+  }
+
+  // Called by the dialog's Delete button: run the delete, then close the dialog
+  const handleConfirmDelete = () => {
+      if (!linkToDelete) return
+      deleteLink(linkToDelete)
+      setLinkToDelete(null)
   }
 
   return (
@@ -513,6 +603,7 @@ export default function LinksTable() {
                         <button
                           type="button"
                           aria-label={`Delete ${link.short_code}`}
+                          onClick={() => setLinkToDelete(link)}
                           title="Delete link"
                           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer"
                         >
@@ -613,6 +704,15 @@ export default function LinksTable() {
             </div>
           </div>
         </dialog>
+      )}
+
+       {/* Delete Confirmation Modal */}
+      {linkToDelete && (
+        <DeleteConfirmDialog
+          link={linkToDelete}
+          onCancel={() => setLinkToDelete(null)}
+          onConfirm={handleConfirmDelete}
+        />
       )}
 
       {/* Create Link Modal */}
