@@ -11,6 +11,7 @@ import {
   faTriangleExclamation,
   faXmark,
   faMagnifyingGlass,
+  faTrash,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
 import QRCodeDisplay from "@/app/components/QRCodeDisplay"
@@ -414,6 +415,13 @@ export default function LinksTable() {
                   >
                     Status
                   </th>
+
+                  <th
+                    scope="col"
+                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                  >
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y-2 divide-black/10">
@@ -499,6 +507,20 @@ export default function LinksTable() {
                             }`}
                           />
                           {link.is_active ? "Active" : "Inactive"}
+                        </button>
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-4">
+                        <button
+                          type="button"
+                          aria-label={`Delete ${link.short_code}`}
+                          title="Delete link"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer"
+                        >
+                          <FontAwesomeIcon
+                            aria-hidden="true"
+                            icon={faTrash}
+                            className="h-3.5 w-3.5 text-red-700"
+                          />
                         </button>
                       </td>
                     </tr>
