@@ -39,8 +39,16 @@ function formatExpiration(expiresAt: string | null) {
     year: "numeric",
     month: "short",
     day: "numeric",
-    timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
   }).format(new Date(expiresAt))
+
+  // Format is : Dec 9, 2026, 9:13 PM
+}
+
+// check link expire is not null and newly added date is less than or equal to today
+function isLinkExpired(link: LinkRecord): boolean {
+  return link.expires_at !== null && new Date(link.expires_at).getTime() <= Date.now()
 }
 
 // The three status filter options. Only these values are allowed.
@@ -332,7 +340,7 @@ export default function LinksTable() {
   }
 
   async function toggleLinkStatus(link: LinkRecord) {
-    if (updatingCode) return
+    if (updatingCode || isLinkExpired(link)) return
 
     const newStatus = !link.is_active
     setUpdatingCode(link.short_code)
@@ -562,105 +570,123 @@ export default function LinksTable() {
                 {tableMessage ? (
                   <TableMessageRow message={tableMessage} isLoading={isLoading} />
                 ) : (
-                  paginatedLinks.map((link) => (
-                    <tr key={link.short_code} className="hover:bg-orange-50">
-                      <td className="max-w-sm px-5 py-4">
-                        <a
-                          href={link.original_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          title={link.original_url}
-                          className="block truncate font-medium text-black underline decoration-orange-500 decoration-2 underline-offset-2 hover:text-orange-700"
-                        >
-                          {link.original_url}
-                        </a>
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => copyShortLink(link.short_code)}
-                            aria-label={`Copy short link for ${link.short_code}`}
-                            title={copiedCode === link.short_code ? "Copied!" : "Copy short link"}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
-                          >
-                            <FontAwesomeIcon
-                              aria-hidden="true"
-                              icon={copiedCode === link.short_code ? faCheck : faCopy}
-                              className="h-3.5 w-3.5"
-                            />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedQrLink(link)}
-                            aria-label={`View QR code for ${link.short_code}`}
-                            title="View QR Code"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
-                          >
-                            <FontAwesomeIcon
-                              aria-hidden="true"
-                              icon={faQrcode}
-                              className="h-3.5 w-3.5"
-                            />
-                          </button>
-
+                  paginatedLinks.map((link) => {
+                    const isExpired = isLinkExpired(link) // check link is expired
+                    return (
+                      <tr key={link.short_code} className="hover:bg-orange-50">
+                        <td className="max-w-sm px-5 py-4">
                           <a
-                            href={`/l/${encodeURIComponent(link.short_code)}`}
+                            href={link.original_url}
                             target="_blank"
-                            rel="noopener noreferrer"
-                            title={link.short_code}
-                            className="inline-block max-w-[140px] sm:max-w-[160px] truncate align-bottom rounded-md border-2 border-black bg-white px-2 py-1 font-mono text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100"
+                            rel="noreferrer"
+                            title={link.original_url}
+                            className="block truncate font-medium text-black underline decoration-orange-500 decoration-2 underline-offset-2 hover:text-orange-700"
                           >
-                            {link.short_code}
+                            {link.original_url}
                           </a>
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-gray-700">
-                        {formatExpiration(link.expires_at)}
-                      </td>
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-4">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => copyShortLink(link.short_code)}
+                              aria-label={`Copy short link for ${link.short_code}`}
+                              title={copiedCode === link.short_code ? "Copied!" : "Copy short link"}
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
+                            >
+                              <FontAwesomeIcon
+                                aria-hidden="true"
+                                icon={copiedCode === link.short_code ? faCheck : faCopy}
+                                className="h-3.5 w-3.5"
+                              />
+                            </button>
 
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={link.is_active}
-                          aria-label={`${link.is_active ? "Deactivate" : "Activate"} ${link.short_code}`}
-                          disabled={updatingCode !== null}
-                          onClick={() => toggleLinkStatus(link)}
-                          className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-wait disabled:opacity-60 cursor-pointer ${
-                            link.is_active
-                              ? "bg-green-200 text-black hover:bg-green-300"
-                              : "bg-gray-200 text-gray-700 hover:bg-gray-300"
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`h-2 w-2 rounded-full border border-black ${
-                              link.is_active ? "bg-green-600" : "bg-gray-500"
+                            <button
+                              type="button"
+                              onClick={() => setSelectedQrLink(link)}
+                              aria-label={`View QR code for ${link.short_code}`}
+                              title="View QR Code"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer"
+                            >
+                              <FontAwesomeIcon
+                                aria-hidden="true"
+                                icon={faQrcode}
+                                className="h-3.5 w-3.5"
+                              />
+                            </button>
+
+                            <a
+                              href={`/l/${encodeURIComponent(link.short_code)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={link.short_code}
+                              className="inline-block max-w-[140px] sm:max-w-[160px] truncate align-bottom rounded-md border-2 border-black bg-white px-2 py-1 font-mono text-sm font-bold text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100"
+                            >
+                              {link.short_code}
+                            </a>
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-gray-700">
+                          {formatExpiration(link.expires_at)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-5 py-4">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={link.is_active}
+                            aria-label={
+                              isExpired
+                                ? `${link.short_code} has expired`
+                                : `${link.is_active ? "Deactivate" : "Activate"} ${link.short_code}`
+                            }
+                            title={
+                              isExpired
+                                ? "Expired links cannot be activated or deactivated"
+                                : undefined
+                            }
+                            disabled={isExpired || updatingCode !== null} // if link is expired disable
+                            onClick={() => toggleLinkStatus(link)}
+                            className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${
+                              isExpired
+                                ? "bg-red-200 text-red-900"
+                                : link.is_active
+                                  ? "bg-green-200 text-black hover:bg-green-300"
+                                  : "bg-gray-200 text-gray-700 hover:bg-gray-300"
                             }`}
-                          />
-                          {link.is_active ? "Active" : "Inactive"}
-                        </button>
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <button
-                          type="button"
-                          aria-label={`Delete ${link.short_code}`}
-                          onClick={() => setLinkToDelete(link)}
-                          disabled={deletingCode !== null}
-                          title="Delete link"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer disabled:cursor-wait disabled:opacity-60"
-                        >
-                          <FontAwesomeIcon
-                            aria-hidden="true"
-                            icon={faTrash}
-                            className="h-3.5 w-3.5 text-red-700"
-                          />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-2 w-2 rounded-full border border-black ${
+                                isExpired
+                                  ? "bg-red-600"
+                                  : link.is_active
+                                    ? "bg-green-600"
+                                    : "bg-gray-500"
+                              }`}
+                            />
+                            {isExpired ? "Expired" : link.is_active ? "Active" : "Inactive"}
+                          </button>
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-4">
+                          <button
+                            type="button"
+                            aria-label={`Delete ${link.short_code}`}
+                            onClick={() => setLinkToDelete(link)}
+                            disabled={deletingCode !== null}
+                            title="Delete link"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                          >
+                            <FontAwesomeIcon
+                              aria-hidden="true"
+                              icon={faTrash}
+                              className="h-3.5 w-3.5 text-red-700"
+                            />
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })
                 )}
               </tbody>
             </table>
