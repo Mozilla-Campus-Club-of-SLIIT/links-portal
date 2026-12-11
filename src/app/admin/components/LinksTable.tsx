@@ -27,6 +27,7 @@ interface LinkRecord {
 
 // Pagination: number of links shown per page
 const ITEMS_PER_PAGE = 10
+const EXPIRATION_REFRESH_INTERVAL_MS = 15_000
 
 // Pagination: shared style for the Previous / Next buttons
 const paginationButtonClass =
@@ -47,24 +48,29 @@ function formatExpiration(expiresAt: string | null) {
 }
 
 // check link expire is not null and newly added date is less than or equal to today
-function isLinkExpired(link: LinkRecord): boolean {
-  return link.expires_at !== null && new Date(link.expires_at).getTime() <= Date.now()
+function isLinkExpired(link: LinkRecord, now: number): boolean {
+  return link.expires_at !== null && new Date(link.expires_at).getTime() <= now
 }
 
-// The three status filter options. Only these values are allowed.
-type StatusFilter = "all" | "active" | "inactive"
+type StatusFilter = "all" | "active" | "inactive" | "expired"
 
 // Dropdown options: `value` is used in code, `label` is shown to the user
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "active", label: "Active Only" },
   { value: "inactive", label: "Inactive Only" },
+  { value: "expired", label: "Expired" },
 ]
 
 // Does the link match the selected status?
-function matchesStatus(link: LinkRecord, status: StatusFilter): boolean {
+function matchesStatus(link: LinkRecord, status: StatusFilter, now: number): boolean {
   if (status === "all") return true
-  return link.is_active === (status === "active")
+
+  const isExpired = isLinkExpired(link, now)
+  if (status === "expired") return isExpired
+  if (isExpired) return false
+
+  return status === "active" ? link.is_active : !link.is_active
 }
 
 // Does the link match the (already trimmed + lowercased) search text?
@@ -77,11 +83,43 @@ function matchesSearch(link: LinkRecord, needle: string): boolean {
 }
 
 // Keep links that match BOTH the status filter and the search text (case-insensitive).
-function filterLinks(links: LinkRecord[], query: string, status: StatusFilter): LinkRecord[] {
+function filterLinks(
+  links: LinkRecord[],
+  query: string,
+  status: StatusFilter,
+  now: number,
+): LinkRecord[] {
   const needle = query.trim().toLowerCase()
   if (!needle && status === "all") return links
 
-  return links.filter((link) => matchesStatus(link, status) && matchesSearch(link, needle))
+  return links.filter((link) => matchesStatus(link, status, now) && matchesSearch(link, needle))
+}
+
+function getStatusDisplay(isExpired: boolean, isActive: boolean) {
+  if (isExpired) {
+    return {
+      label: "Expired",
+      buttonClass: "bg-red-200 text-red-900",
+      dotClass: "bg-red-600",
+      toggleAction: null,
+    }
+  }
+
+  if (isActive) {
+    return {
+      label: "Active",
+      buttonClass: "bg-green-200 text-black hover:bg-green-300",
+      dotClass: "bg-green-600",
+      toggleAction: "Deactivate",
+    }
+  }
+
+  return {
+    label: "Inactive",
+    buttonClass: "bg-gray-200 text-gray-700 hover:bg-gray-300",
+    dotClass: "bg-gray-500",
+    toggleAction: "Activate",
+  }
 }
 
 // Picks the message to show instead of table rows, or null when there are rows to show.
@@ -206,6 +244,7 @@ function DeleteConfirmDialog({
 }
 
 export default function LinksTable() {
+  const [now, setNow] = useState(() => Date.now())
   const [links, setLinks] = useState<LinkRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -230,8 +269,8 @@ export default function LinksTable() {
 
   // Links matching the search AND the status filter, recalculated only when one of them changes
   const filteredLinks = useMemo(
-    () => filterLinks(links, search, statusFilter),
-    [links, search, statusFilter],
+    () => filterLinks(links, search, statusFilter, now),
+    [links, search, statusFilter, now],
   )
 
   // Pagination: state and derived values (start)
@@ -284,6 +323,12 @@ export default function LinksTable() {
     setStatusFilter(value)
     setCurrentPage(1)
   }
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setNow(Date.now()), EXPIRATION_REFRESH_INTERVAL_MS)
+
+    return () => window.clearInterval(intervalId)
+  }, [])
 
   useEffect(() => {
     let isMounted = true
@@ -340,7 +385,7 @@ export default function LinksTable() {
   }
 
   async function toggleLinkStatus(link: LinkRecord) {
-    if (updatingCode || isLinkExpired(link)) return
+    if (updatingCode || isLinkExpired(link, now)) return
 
     const newStatus = !link.is_active
     setUpdatingCode(link.short_code)
@@ -571,7 +616,8 @@ export default function LinksTable() {
                   <TableMessageRow message={tableMessage} isLoading={isLoading} />
                 ) : (
                   paginatedLinks.map((link) => {
-                    const isExpired = isLinkExpired(link) // check link is expired
+                    const isExpired = isLinkExpired(link, now)
+                    const statusDisplay = getStatusDisplay(isExpired, link.is_active)
                     return (
                       <tr key={link.short_code} className="hover:bg-orange-50">
                         <td className="max-w-sm px-5 py-4">
@@ -636,9 +682,9 @@ export default function LinksTable() {
                             role="switch"
                             aria-checked={link.is_active}
                             aria-label={
-                              isExpired
-                                ? `${link.short_code} has expired`
-                                : `${link.is_active ? "Deactivate" : "Activate"} ${link.short_code}`
+                              statusDisplay.toggleAction
+                                ? `${statusDisplay.toggleAction} ${link.short_code}`
+                                : `${link.short_code} has expired`
                             }
                             title={
                               isExpired
@@ -647,25 +693,13 @@ export default function LinksTable() {
                             }
                             disabled={isExpired || updatingCode !== null} // if link is expired disable
                             onClick={() => toggleLinkStatus(link)}
-                            className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${
-                              isExpired
-                                ? "bg-red-200 text-red-900"
-                                : link.is_active
-                                  ? "bg-green-200 text-black hover:bg-green-300"
-                                  : "bg-gray-200 text-gray-700 hover:bg-gray-300"
-                            }`}
+                            className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${statusDisplay.buttonClass}`}
                           >
                             <span
                               aria-hidden="true"
-                              className={`h-2 w-2 rounded-full border border-black ${
-                                isExpired
-                                  ? "bg-red-600"
-                                  : link.is_active
-                                    ? "bg-green-600"
-                                    : "bg-gray-500"
-                              }`}
+                              className={`h-2 w-2 rounded-full border border-black ${statusDisplay.dotClass}`}
                             />
-                            {isExpired ? "Expired" : link.is_active ? "Active" : "Inactive"}
+                            {statusDisplay.label}
                           </button>
                         </td>
                         <td className="whitespace-nowrap px-5 py-4">
