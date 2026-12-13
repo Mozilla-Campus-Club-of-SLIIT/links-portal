@@ -1,6 +1,7 @@
 import React from "react"
 import LinksTable from "@/app/admin/components/LinksTable"
 import { Metadata } from "next"
+import LogoutButton from "../components/LogoutButton"
 
 export const metadata: Metadata = {
   title: "Admin Dashboard | Links Portal",
@@ -19,6 +20,9 @@ export default function AdminDashboardPage() {
       </div>
 
       <div className="max-w-7xl mx-auto relative z-10 w-full">
+        <div className="mx-auto mb-4 flex w-full max-w-5xl justify-end">
+          <LogoutButton />
+        </div>
         <div className="text-center mb-10">
           <h1 className="text-4xl md:text-5xl font-extrabold text-black tracking-tight mb-2 mt-4">
             Dashboard
@@ -27,7 +31,6 @@ export default function AdminDashboardPage() {
             Manage your link redirects and track generated short links.
           </p>
         </div>
-
         <LinksTable />
       </div>
     </main>
