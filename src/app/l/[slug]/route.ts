@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
 import { createClient } from "@supabase/supabase-js"
 
 // Always look the slug up at request time; never cache a redirect decision.
@@ -90,6 +90,23 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
     console.error("Shortlink has invalid destination", { slug })
     return notice(500, "Invalid link", "This short link points to an invalid destination.")
   }
+
+  after(async () => {
+    try {
+      const { error: clickError } = await supabase.rpc("increment_link_clicks", { slug })
+
+      // Supabase usually RETURNS errors instead of throwing them
+      if (clickError) {
+        console.warn("Shortlink click count failed", { slug, error: clickError.message })
+      }
+    } catch (err) {
+      // Anything unexpected that is THROWN
+      console.warn("Shortlink click count failed", {
+        slug,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  })
 
   // 302 (not 301) so browsers don't cache the hop — destinations and status can change.
   const response = NextResponse.redirect(destination, 302)
