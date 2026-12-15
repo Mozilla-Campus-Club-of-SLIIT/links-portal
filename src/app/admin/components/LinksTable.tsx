@@ -842,7 +842,7 @@ export default function LinksTable() {
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={(newLink) => {
-          setLinks((prev) => [newLink, ...prev])
+          setLinks((prev) => [{ ...newLink, clicks: 0 }, ...prev])
           setCurrentPage(1)
           setSuccessNotification(`Short link "/l/${newLink.short_code}" created successfully!`)
           setTimeout(() => setSuccessNotification(null), 4000)
