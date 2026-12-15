@@ -23,6 +23,7 @@ interface LinkRecord {
   expires_at: string | null
   is_active: boolean
   created_at: string
+  clicks: number
 }
 
 // Pagination: number of links shown per page
@@ -45,6 +46,12 @@ function formatExpiration(expiresAt: string | null) {
   }).format(new Date(expiresAt))
 
   // Format is : Dec 9, 2026, 9:13 PM
+}
+
+const clickCountFormatter = new Intl.NumberFormat("en")
+
+function formatClicks(clicks: number) {
+  return clickCountFormatter.format(clicks)
 }
 
 // check link expire is not null and newly added date is less than or equal to today
@@ -145,7 +152,7 @@ function TableMessageRow({
 }: Readonly<{ message: string; isLoading: boolean }>) {
   return (
     <tr>
-      <td colSpan={5} className="px-5 py-10 text-center text-sm font-medium text-gray-600">
+      <td colSpan={6} className="px-5 py-10 text-center text-sm font-medium text-gray-600">
         {isLoading ? (
           <output className="inline-flex items-center gap-2">
             <FontAwesomeIcon aria-hidden="true" icon={faSpinner} className="animate-spin" />
@@ -340,7 +347,7 @@ export default function LinksTable() {
       try {
         const { data, error } = await supabase
           .from("links")
-          .select("original_url, short_code, expires_at, is_active, created_at")
+          .select("original_url, short_code, expires_at, is_active, created_at, clicks")
           .order("created_at", { ascending: false })
           .returns<LinkRecord[]>()
 
@@ -575,7 +582,7 @@ export default function LinksTable() {
         />
         <div className="relative overflow-hidden rounded-2xl border-2 border-black bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse text-left">
+            <table className="w-full min-w-[880px] border-collapse text-left">
               <thead className="bg-orange-100">
                 <tr className="border-b-2 border-black">
                   <th
@@ -601,6 +608,12 @@ export default function LinksTable() {
                     className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
                   >
                     Status
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                  >
+                    Clicks
                   </th>
 
                   <th
@@ -701,6 +714,9 @@ export default function LinksTable() {
                             />
                             {statusDisplay.label}
                           </button>
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-gray-700">
+                          {formatClicks(link.clicks)}
                         </td>
                         <td className="whitespace-nowrap px-5 py-4">
                           <button
@@ -826,7 +842,7 @@ export default function LinksTable() {
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={(newLink) => {
-          setLinks((prev) => [newLink, ...prev])
+          setLinks((prev) => [{ ...newLink, clicks: 0 }, ...prev])
           setCurrentPage(1)
           setSuccessNotification(`Short link "/l/${newLink.short_code}" created successfully!`)
           setTimeout(() => setSuccessNotification(null), 4000)
