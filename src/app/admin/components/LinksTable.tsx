@@ -12,6 +12,7 @@ import {
   faXmark,
   faMagnifyingGlass,
   faTrash,
+  faPenToSquare,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
 import QRCodeDisplay from "@/app/components/QRCodeDisplay"
@@ -57,6 +58,82 @@ function formatClicks(clicks: number) {
 // check link expire is not null and newly added date is less than or equal to today
 function isLinkExpired(link: LinkRecord, now: number): boolean {
   return link.expires_at !== null && new Date(link.expires_at).getTime() <= now
+}
+
+
+function toDateTimeLocalValue(iso: string | null): string {
+  if (!iso) return ""
+  const date = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+// <input type="datetime-local"> value (local time, no timezone) → UTC ISO string for the database.
+// JavaScript reads a date string without a timezone as LOCAL time, so toISOString() converts correctly.
+function fromDateTimeLocalValue(value: string): string {
+  return new Date(value).toISOString()
+}
+
+// Values typed into the edit form
+interface EditFormValues {
+  url: string
+  hasExpiration: boolean
+  expiresAt: string // datetime-local format
+}
+
+// One optional message per field; an empty object means the form is valid
+interface EditFormErrors {
+  url?: string
+  expiresAt?: string
+}
+
+// The destination must be a valid http:// or https:// URL (same rule as the /l/[slug] redirect)
+function getUrlError(url: string): string | undefined {
+  const trimmed = url.trim()
+  if (!trimmed) return "Enter a destination URL."
+
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return "Enter a valid URL, e.g. https://example.com"
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return "The URL must start with http:// or https://"
+  }
+  return undefined
+}
+
+// When expiration is enabled, a date is required and must be in the future
+function getExpirationError(hasExpiration: boolean, expiresAt: string, now: number) {
+  if (!hasExpiration) return undefined
+  if (!expiresAt) return "Choose an expiration date, or turn expiration off."
+
+  const time = new Date(expiresAt).getTime()
+  if (Number.isNaN(time)) return "Enter a valid date and time."
+  if (time <= now) return "The expiration date must be in the future."
+  return undefined
+}
+
+// Validates the whole edit form; returns {} when everything is valid
+function validateEditForm(values: EditFormValues, now: number): EditFormErrors {
+  const errors: EditFormErrors = {}
+
+  const urlError = getUrlError(values.url)
+  if (urlError) errors.url = urlError
+
+  const expiresAtError = getExpirationError(values.hasExpiration, values.expiresAt, now)
+  if (expiresAtError) errors.expiresAt = expiresAtError
+
+  return errors
+}
+
+// The fields sent to Supabase when saving an edit
+interface LinkChanges {
+  original_url: string
+  expires_at: string | null
+  is_active: boolean
 }
 
 type StatusFilter = "all" | "active" | "inactive" | "expired"
@@ -250,6 +327,198 @@ function DeleteConfirmDialog({
   )
 }
 
+// Shared style for the edit form's text and date inputs
+const editInputClass =
+  "w-full rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-medium text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500 aria-[invalid=true]:border-red-600"
+
+// Accessible Neo-Brutalist dialog for editing a link's URL, expiration and active state.
+// The form values live here (not in LinksTable) because they are temporary until Save is pressed.
+function EditLinkDialog({
+  link,
+  isSaving,
+  saveError,
+  onCancel,
+  onSave,
+}: Readonly<{
+  link: LinkRecord
+  isSaving: boolean
+  saveError: string | null
+  onCancel: () => void
+  onSave: (changes: LinkChanges) => void
+}>) {
+  // Pre-filled from the selected link
+  const [url, setUrl] = useState(link.original_url)
+  const [isActive, setIsActive] = useState(link.is_active)
+  const [hasExpiration, setHasExpiration] = useState(link.expires_at !== null)
+  const [expiresAt, setExpiresAt] = useState(toDateTimeLocalValue(link.expires_at))
+  const [errors, setErrors] = useState<EditFormErrors>({})
+
+  // Close with the Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel()
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [onCancel])
+
+  // Validate first; only call onSave when the form is valid
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault() // stop the browser from reloading the page
+    const formErrors = validateEditForm({ url, hasExpiration, expiresAt }, Date.now())
+    setErrors(formErrors)
+    if (Object.keys(formErrors).length > 0) return
+
+    onSave({
+      original_url: url.trim(),
+      expires_at: hasExpiration ? fromDateTimeLocalValue(expiresAt) : null,
+      is_active: isActive,
+    })
+  }
+
+  return (
+    <dialog
+      open
+      aria-labelledby="edit-modal-title"
+      className="fixed inset-0 z-50 m-0 flex h-full w-full max-h-none max-w-none items-center justify-center border-0 bg-transparent p-4 animate-in fade-in duration-200"
+    >
+      {/* Backdrop: clicking outside cancels */}
+      <button
+        type="button"
+        aria-label="Cancel editing"
+        tabIndex={-1}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm border-0 cursor-default"
+        onClick={onCancel}
+      />
+      <div className="relative z-10 w-full max-w-md rounded-3xl border-2 border-black bg-white p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]">
+        <div className="mb-4 flex items-center gap-2 border-b-2 border-black/10 pb-3">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-black bg-orange-100 text-black">
+            <FontAwesomeIcon aria-hidden="true" icon={faPenToSquare} />
+          </span>
+          <h3 id="edit-modal-title" className="text-lg font-extrabold text-black">
+            Edit <span className="font-mono">/l/{link.short_code}</span>
+          </h3>
+        </div>
+
+        {/* noValidate: we show our own error messages instead of the browser's */}
+        <form onSubmit={handleSubmit} noValidate>
+          {/* A disabled fieldset disables every input inside it while saving */}
+          <fieldset disabled={isSaving} className="space-y-5">
+            {/* Destination URL */}
+            <div>
+              <label htmlFor="edit-url" className="mb-1 block text-sm font-bold text-black">
+                Destination URL
+              </label>
+              <input
+                id="edit-url"
+                type="url"
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value)
+                  setErrors((prev) => ({ ...prev, url: undefined }))
+                }}
+                autoFocus
+                autoComplete="off"
+                aria-invalid={errors.url ? true : undefined}
+                aria-describedby={errors.url ? "edit-url-error" : undefined}
+                className={editInputClass}
+              />
+              {errors.url && (
+                <p id="edit-url-error" className="mt-1 text-sm font-semibold text-red-700">
+                  {errors.url}
+                </p>
+              )}
+            </div>
+
+            {/* Expiration toggle + date */}
+            <div>
+              <label className="mb-2 flex cursor-pointer items-center gap-2 text-sm font-bold text-black">
+                <input
+                  type="checkbox"
+                  checked={hasExpiration}
+                  onChange={(e) => {
+                    setHasExpiration(e.target.checked)
+                    setErrors((prev) => ({ ...prev, expiresAt: undefined }))
+                  }}
+                  className="h-4 w-4 cursor-pointer accent-orange-600"
+                />
+                Set an expiration date
+              </label>
+              <label htmlFor="edit-expires-at" className="sr-only">
+                Expiration date and time
+              </label>
+              <input
+                id="edit-expires-at"
+                type="datetime-local"
+                value={expiresAt}
+                min={toDateTimeLocalValue(new Date().toISOString())}
+                onChange={(e) => {
+                  setExpiresAt(e.target.value)
+                  setErrors((prev) => ({ ...prev, expiresAt: undefined }))
+                }}
+                disabled={!hasExpiration}
+                aria-invalid={errors.expiresAt ? true : undefined}
+                aria-describedby={errors.expiresAt ? "edit-expires-at-error" : undefined}
+                className={editInputClass}
+              />
+              {errors.expiresAt && (
+                <p id="edit-expires-at-error" className="mt-1 text-sm font-semibold text-red-700">
+                  {errors.expiresAt}
+                </p>
+              )}
+              {!hasExpiration && (
+                <p className="mt-1 text-xs text-gray-500">This link will never expire.</p>
+              )}
+            </div>
+
+            {/* Active state */}
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-black">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+                className="h-4 w-4 cursor-pointer accent-orange-600"
+              />
+              Active (visitors are redirected)
+            </label>
+          </fieldset>
+
+          {/* Error from Supabase: the dialog stays open so the admin keeps their edits */}
+          {saveError && (
+            <p
+              role="alert"
+              className="mt-5 rounded-xl border-2 border-red-700 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800"
+            >
+              {saveError}
+            </p>
+          )}
+
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={isSaving}
+              className="rounded-xl border-2 border-black bg-white px-4 py-2 text-sm font-extrabold text-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-xl border-2 border-black bg-orange-500 px-4 py-2 text-sm font-extrabold text-white shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            >
+              {isSaving && (
+                <FontAwesomeIcon aria-hidden="true" icon={faSpinner} className="animate-spin" />
+              )}
+              {isSaving ? "Saving..." : "Save changes"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+  )
+}
+
 export default function LinksTable() {
   const [now, setNow] = useState(() => Date.now())
   const [links, setLinks] = useState<LinkRecord[]>([])
@@ -267,6 +536,15 @@ export default function LinksTable() {
 
   // Link waiting for delete confirmation; null when the dialog is closed
   const [linkToDelete, setLinkToDelete] = useState<LinkRecord | null>(null)
+
+  // Short code of the link whose changes are being saved; null when no save is in progress
+  const [editingCode, setEditingCode] = useState<string | null>(null)
+
+  // Link being edited; null when the edit dialog is closed
+  const [linkToEdit, setLinkToEdit] = useState<LinkRecord | null>(null)
+
+  // Error from the last failed save, shown inside the edit dialog
+  const [editError, setEditError] = useState<string | null>(null)
 
   // Search text typed by the user
   const [search, setSearch] = useState("")
@@ -467,6 +745,63 @@ export default function LinksTable() {
   const handleCancelDelete = () => {
     if (deletingCode) return
     setLinkToDelete(null)
+  }
+
+  // Save a link's changes in Supabase. Returns true on success, so the dialog knows whether to close.
+  async function updateLink(link: LinkRecord, changes: LinkChanges): Promise<boolean> {
+    if (editingCode) return false // another save is still running
+
+    setEditingCode(link.short_code)
+    setEditError(null)
+
+    try {
+      const { data, error } = await supabase
+        .from("links")
+        .update(changes)
+        .eq("short_code", link.short_code)
+        .select("short_code")
+
+      if (error) throw error
+
+      if (!data || data.length === 0) {
+        throw new Error("No link was updated. Check the update permissions.")
+      }
+
+      setLinks((currentLinks) =>
+        currentLinks.map((item) =>
+          item.short_code === link.short_code ? { ...item, ...changes } : item,
+        ),
+      )
+      setSuccessNotification(`Short link "${link.short_code}" updated.`)
+      setTimeout(() => setSuccessNotification(null), 4000)
+      return true
+    } catch (error) {
+      console.error("Failed to update link:", error)
+      setEditError("Could not save the changes. Please try again.")
+      return false
+    } finally {
+      setEditingCode(null) // always re-enable the buttons, success or failure
+    }
+  }
+
+  // Open the edit dialog for a link
+  const handleOpenEdit = (link: LinkRecord) => {
+    setEditError(null)
+    setLinkToEdit(link)
+  }
+
+  // Called by the dialog's Save button with already-validated values.
+  // Closes the dialog only on success; on failure it stays open so the admin keeps their edits.
+  const handleSaveEdit = async (changes: LinkChanges) => {
+    if (!linkToEdit) return // safety check, should never happen
+    const saved = await updateLink(linkToEdit, changes)
+    if (saved) setLinkToEdit(null)
+  }
+
+  // Closing the dialog is blocked while the save request is running
+  const handleCancelEdit = () => {
+    if (editingCode) return
+    setLinkToEdit(null)
   }
 
   return (
@@ -719,20 +1054,36 @@ export default function LinksTable() {
                           {formatClicks(link.clicks)}
                         </td>
                         <td className="whitespace-nowrap px-5 py-4">
-                          <button
-                            type="button"
-                            aria-label={`Delete ${link.short_code}`}
-                            onClick={() => setLinkToDelete(link)}
-                            disabled={deletingCode !== null}
-                            title="Delete link"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer disabled:cursor-wait disabled:opacity-60"
-                          >
-                            <FontAwesomeIcon
-                              aria-hidden="true"
-                              icon={faTrash}
-                              className="h-3.5 w-3.5 text-red-700"
-                            />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              aria-label={`Edit ${link.short_code}`}
+                              onClick={() => handleOpenEdit(link)}
+                              disabled={editingCode !== null}
+                              title="Edit link"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                            >
+                              <FontAwesomeIcon
+                                aria-hidden="true"
+                                icon={faPenToSquare}
+                                className="h-3.5 w-3.5"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${link.short_code}`}
+                              onClick={() => setLinkToDelete(link)}
+                              disabled={deletingCode !== null}
+                              title="Delete link"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 border-black bg-white text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                            >
+                              <FontAwesomeIcon
+                                aria-hidden="true"
+                                icon={faTrash}
+                                className="h-3.5 w-3.5 text-red-700"
+                              />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     )
@@ -834,6 +1185,16 @@ export default function LinksTable() {
           isDeleting={deletingCode !== null}
           onCancel={handleCancelDelete}
           onConfirm={() => void handleConfirmDelete()}
+        />
+      )}
+
+      {linkToEdit && (
+        <EditLinkDialog
+          link={linkToEdit}
+          isSaving={editingCode !== null}
+          saveError={editError}
+          onCancel={handleCancelEdit}
+          onSave={(changes) => void handleSaveEdit(changes)}
         />
       )}
 
