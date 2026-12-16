@@ -60,7 +60,6 @@ function isLinkExpired(link: LinkRecord, now: number): boolean {
   return link.expires_at !== null && new Date(link.expires_at).getTime() <= now
 }
 
-
 function toDateTimeLocalValue(iso: string | null): string {
   if (!iso) return ""
   const date = new Date(iso)
