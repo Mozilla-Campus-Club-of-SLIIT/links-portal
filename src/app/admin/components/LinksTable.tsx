@@ -38,15 +38,22 @@ const paginationButtonClass =
 function formatExpiration(expiresAt: string | null) {
   if (!expiresAt) return "Never"
 
-  return new Intl.DateTimeFormat("en", {
+  const date = new Intl.DateTimeFormat("en", {
     year: "numeric",
     month: "short",
     day: "numeric",
+  }).format(new Date(expiresAt));
+
+  const time = new Intl.DateTimeFormat("en", {
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date(expiresAt))
+  }).format(new Date(expiresAt));
 
-  // Format is : Dec 9, 2026, 9:13 PM
+  return `${date}\n${time}`;
+
+  // Format is (date is in first line and time second line)
+  // Dec 9, 2026
+  //  9:13 PM
 }
 
 const clickCountFormatter = new Intl.NumberFormat("en")
@@ -183,7 +190,6 @@ function getStatusDisplay(isExpired: boolean, isActive: boolean) {
     return {
       label: "Expired",
       buttonClass: "bg-red-200 text-red-900",
-      dotClass: "bg-red-600",
       toggleAction: null,
     }
   }
@@ -192,7 +198,6 @@ function getStatusDisplay(isExpired: boolean, isActive: boolean) {
     return {
       label: "Active",
       buttonClass: "bg-green-200 text-black hover:bg-green-300",
-      dotClass: "bg-green-600",
       toggleAction: "Deactivate",
     }
   }
@@ -200,7 +205,6 @@ function getStatusDisplay(isExpired: boolean, isActive: boolean) {
   return {
     label: "Inactive",
     buttonClass: "bg-gray-200 text-gray-700 hover:bg-gray-300",
-    dotClass: "bg-gray-500",
     toggleAction: "Activate",
   }
 }
@@ -228,7 +232,7 @@ function TableMessageRow({
 }: Readonly<{ message: string; isLoading: boolean }>) {
   return (
     <tr>
-      <td colSpan={6} className="px-5 py-10 text-center text-sm font-medium text-gray-600">
+      <td colSpan={6} className="px-3 py-10 text-center text-sm font-medium text-gray-600">
         {isLoading ? (
           <output className="inline-flex items-center gap-2">
             <FontAwesomeIcon aria-hidden="true" icon={faSpinner} className="animate-spin" />
@@ -916,43 +920,43 @@ export default function LinksTable() {
         />
         <div className="relative overflow-hidden rounded-2xl border-2 border-black bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] border-collapse text-left">
+            <table className="w-full min-w-[720px] border-collapse text-left">
               <thead className="bg-orange-100">
                 <tr className="border-b-2 border-black">
                   <th
                     scope="col"
-                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                    className="px-3 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
                   >
                     Original URL
                   </th>
                   <th
                     scope="col"
-                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                    className="px-3 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
                   >
                     Short code
                   </th>
                   <th
                     scope="col"
-                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                    className="px-3 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
                   >
                     Expiration date
                   </th>
                   <th
                     scope="col"
-                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                    className="px-3 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
                   >
                     Status
                   </th>
                   <th
                     scope="col"
-                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                    className="px-3 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
                   >
                     Clicks
                   </th>
 
                   <th
                     scope="col"
-                    className="px-5 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
+                    className="px-3 py-4 text-xs font-extrabold uppercase tracking-wider text-black"
                   >
                     Actions
                   </th>
@@ -967,7 +971,7 @@ export default function LinksTable() {
                     const statusDisplay = getStatusDisplay(isExpired, link.is_active)
                     return (
                       <tr key={link.short_code} className="hover:bg-orange-50">
-                        <td className="max-w-sm px-5 py-4">
+                        <td className="max-w-[180px] lg:max-w-[210px] px-3 py-4">
                           <a
                             href={link.original_url}
                             target="_blank"
@@ -978,7 +982,7 @@ export default function LinksTable() {
                             {link.original_url}
                           </a>
                         </td>
-                        <td className="whitespace-nowrap px-5 py-4">
+                        <td className="whitespace-nowrap px-3 py-4">
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
@@ -1019,11 +1023,11 @@ export default function LinksTable() {
                             </a>
                           </div>
                         </td>
-                        <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-gray-700">
+                        <td className="whitespace-pre-line px-3 py-4 font-medium text-xs text-gray-500">
                           {formatExpiration(link.expires_at)}
                         </td>
 
-                        <td className="whitespace-nowrap px-5 py-4">
+                        <td className="whitespace-nowrap px-3 py-4">
                           <button
                             type="button"
                             role="switch"
@@ -1042,17 +1046,13 @@ export default function LinksTable() {
                             onClick={() => toggleLinkStatus(link)}
                             className={`inline-flex items-center gap-2 rounded-full border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wide shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${statusDisplay.buttonClass}`}
                           >
-                            <span
-                              aria-hidden="true"
-                              className={`h-2 w-2 rounded-full border border-black ${statusDisplay.dotClass}`}
-                            />
                             {statusDisplay.label}
                           </button>
                         </td>
-                        <td className="whitespace-nowrap px-5 py-4 text-sm font-medium text-gray-700">
+                        <td className="whitespace-nowrap px-3 py-4 text-sm font-medium text-gray-700">
                           {formatClicks(link.clicks)}
                         </td>
-                        <td className="whitespace-nowrap px-5 py-4">
+                        <td className="whitespace-nowrap px-3 py-4">
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
