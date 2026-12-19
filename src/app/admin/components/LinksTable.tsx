@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useMemo, type FormEvent } from "react"
+import { useEffect, useCallback, useState, useMemo, useRef,  type FormEvent } from "react"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faCheck,
@@ -533,6 +533,7 @@ export default function LinksTable() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
+  const isMountedRef = useRef(true)
 
   // Short code of the link currently being deleted; null when no delete is in progress
   const [deletingCode, setDeletingCode] = useState<string | null>(null)
@@ -618,10 +619,9 @@ export default function LinksTable() {
     return () => window.clearInterval(intervalId)
   }, [])
 
-  useEffect(() => {
-    let isMounted = true
 
-    async function fetchLinks() {
+  const fetchLinks = useCallback(async () => {
+
       setIsLoading(true)
       setErrorMessage(null)
 
@@ -633,20 +633,24 @@ export default function LinksTable() {
           .returns<LinkRecord[]>()
 
         if (error) throw error
-        if (isMounted) setLinks(data ?? [])
+        if (isMountedRef.current) setLinks(data ?? [])
       } catch (error) {
         console.error("Failed to fetch links:", error)
-        if (isMounted) {
+        if (isMountedRef.current) {
           setErrorMessage(error instanceof Error ? error.message : "An unexpected error occurred.")
         }
       } finally {
-        if (isMounted) setIsLoading(false)
+        if (isMountedRef.current) setIsLoading(false)
       }
-    }
+  }, [])
+
+  useEffect(() => {
+     isMountedRef.current = true
+
 
     void fetchLinks()
     return () => {
-      isMounted = false
+      isMountedRef.current = false
     }
   }, [])
 
