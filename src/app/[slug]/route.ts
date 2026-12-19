@@ -12,7 +12,7 @@ const redirects = {
   twitter: "https://x.com/mozillasliit",
   tiktok: "https://www.tiktok.com/@sliitmozilla",
   discord: "https://discord.gg/EqEUDnmkDZ",
-  threads: "https://www.threads.com/@sliitmozilla",
+  whatsapp: "https://chat.whatsapp.com/GWuuXpLpedtHUPMzO6AAAD",
   web: "https://www.sliitmozilla.org",
   join: "https://docs.google.com/forms/d/e/1FAIpQLSeI1CkiUVyG6SVCUOYr-ZdTRms_9iAB_LKE2w0m6Wl7_JY3pg/viewform?usp=header",
   ["holamozilla-2025"]: "https://forms.gle/arvimm6KUz6cAfbt9",

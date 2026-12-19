@@ -9,7 +9,7 @@ import {
   faTwitter,
   faTiktok,
   faDiscord,
-  faThreads,
+  faWhatsapp,
 } from "@fortawesome/free-brands-svg-icons"
 import { faGlobe, faUserPlus, faEnvelope, faLock } from "@fortawesome/free-solid-svg-icons"
 import { FoxAnimations } from "./components/FoxAnimation"
@@ -52,11 +52,6 @@ export default function Home() {
       url: "https://x.com/mozillasliit",
     },
     {
-      name: "Threads",
-      icon: faThreads,
-      url: "https://www.threads.com/@sliitmozilla",
-    },
-    {
       name: "Discord",
       icon: faDiscord,
       url: "https://discord.gg/EqEUDnmkDZ",
@@ -75,6 +70,11 @@ export default function Home() {
       name: "Contact Us",
       icon: faEnvelope,
       url: "mailto:infosliitmcc@gmail.com",
+    },
+    {
+      name: "WhatsApp",
+      icon: faWhatsapp,
+      url: "https://chat.whatsapp.com/GWuuXpLpedtHUPMzO6AAAD",
     },
     {
       name: "Join the Club",
