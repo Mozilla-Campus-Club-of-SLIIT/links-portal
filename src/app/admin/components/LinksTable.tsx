@@ -622,7 +622,6 @@ export default function LinksTable() {
 
   const fetchLinks = useCallback(async () => {
 
-      setIsLoading(true)
       setErrorMessage(null)
 
       try {
@@ -653,6 +652,22 @@ export default function LinksTable() {
       isMountedRef.current = false
     }
   }, [])
+
+
+  useEffect(() => {                  
+  
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+          void fetchLinks()
+      }
+    }
+
+      document.addEventListener("visibilitychange", handleVisibilityChange)
+      return () => {
+        document.removeEventListener("visibilitychange", handleVisibilityChange)
+
+      }
+  }, [fetchLinks])
 
   // Handle ESC key dismiss for QR modal
   useEffect(() => {
