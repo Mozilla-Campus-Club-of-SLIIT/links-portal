@@ -12,6 +12,7 @@ import {
   faXmark,
   faMagnifyingGlass,
   faTrash,
+  faRotateRight,
   faPenToSquare,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
@@ -280,7 +281,7 @@ function DeleteConfirmDialog({
         aria-label="Cancel delete"
         tabIndex={-1}
         className="fixed inset-0 bg-black/60 backdrop-blur-sm border-0 cursor-default"
-        onClick={onCancel}e
+        onClick={onCancel}
       />
       <div className="relative z-10 w-full max-w-sm rounded-3xl border-2 border-black bg-white p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]">
         <div className="mb-4 flex items-center gap-2 border-b-2 border-black/10 pb-3">
@@ -644,7 +645,7 @@ export default function LinksTable() {
       } finally {
         if (isMountedRef.current){
           setIsLoading(false)
-          setIsRefreshing(flase)
+          setIsRefreshing(false)
         }
       }
   }, [])
@@ -847,6 +848,22 @@ export default function LinksTable() {
           <p className="font-mono text-sm font-bold text-gray-600">
             {isLoading ? "Loading links..." : `${links.length} links`}
           </p>
+
+
+
+          <button     
+            type="button"
+            onClick={() => void fetchLinks()}
+            disabled={isRefreshing}
+            aria-label="Refresh links"
+            title="Refresh links"
+            className="inline-flex items-center gap-2 rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-extrabold text-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-0.5 hover:-translate-x-0.5 active:translate-y-0.5 active:translate-x-0.5 transition-all hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 self-stretch justify-center"
+          >
+            <FontAwesomeIcon icon={faRotateRight} spin={isRefreshing} className="text-xs" />
+          </button>
+
+
+
           <button
             type="button"
             onClick={() => setIsCreateModalOpen(true)}
