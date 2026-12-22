@@ -280,7 +280,7 @@ function DeleteConfirmDialog({
         aria-label="Cancel delete"
         tabIndex={-1}
         className="fixed inset-0 bg-black/60 backdrop-blur-sm border-0 cursor-default"
-        onClick={onCancel}
+        onClick={onCancel}e
       />
       <div className="relative z-10 w-full max-w-sm rounded-3xl border-2 border-black bg-white p-6 shadow-[6px_6px_0px_0px_rgba(0,0,0,1)]">
         <div className="mb-4 flex items-center gap-2 border-b-2 border-black/10 pb-3">
@@ -534,6 +534,7 @@ export default function LinksTable() {
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
   const isMountedRef = useRef(true)
+  const [isRefreshing, setIsRefreshing] = useState(false)
 
   // Short code of the link currently being deleted; null when no delete is in progress
   const [deletingCode, setDeletingCode] = useState<string | null>(null)
@@ -623,6 +624,8 @@ export default function LinksTable() {
   const fetchLinks = useCallback(async () => {
 
       setErrorMessage(null)
+      setIsRefreshing(true)
+
 
       try {
         const { data, error } = await supabase
@@ -639,7 +642,10 @@ export default function LinksTable() {
           setErrorMessage(error instanceof Error ? error.message : "An unexpected error occurred.")
         }
       } finally {
-        if (isMountedRef.current) setIsLoading(false)
+        if (isMountedRef.current){
+          setIsLoading(false)
+          setIsRefreshing(flase)
+        }
       }
   }, [])
 
