@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useMemo, type FormEvent } from "react"
+import { useEffect, useCallback, useState, useMemo, useRef,  type FormEvent } from "react"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faCheck,
@@ -12,6 +12,7 @@ import {
   faXmark,
   faMagnifyingGlass,
   faTrash,
+  faRotateRight,
   faPenToSquare,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
@@ -533,6 +534,8 @@ export default function LinksTable() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [selectedQrLink, setSelectedQrLink] = useState<LinkRecord | null>(null)
   const [successNotification, setSuccessNotification] = useState<string | null>(null)
+  const isMountedRef = useRef(true)
+  const [isRefreshing, setIsRefreshing] = useState(false)
 
   // Short code of the link currently being deleted; null when no delete is in progress
   const [deletingCode, setDeletingCode] = useState<string | null>(null)
@@ -618,12 +621,12 @@ export default function LinksTable() {
     return () => window.clearInterval(intervalId)
   }, [])
 
-  useEffect(() => {
-    let isMounted = true
 
-    async function fetchLinks() {
-      setIsLoading(true)
+  const fetchLinks = useCallback(async () => {
+
       setErrorMessage(null)
+      setIsRefreshing(true)
+
 
       try {
         const { data, error } = await supabase
@@ -633,22 +636,45 @@ export default function LinksTable() {
           .returns<LinkRecord[]>()
 
         if (error) throw error
-        if (isMounted) setLinks(data ?? [])
+        if (isMountedRef.current) setLinks(data ?? [])
       } catch (error) {
         console.error("Failed to fetch links:", error)
-        if (isMounted) {
+        if (isMountedRef.current) {
           setErrorMessage(error instanceof Error ? error.message : "An unexpected error occurred.")
         }
       } finally {
-        if (isMounted) setIsLoading(false)
+        if (isMountedRef.current){
+          setIsLoading(false)
+          setIsRefreshing(false)
+        }
       }
-    }
+  }, [])
+
+  useEffect(() => {
+     isMountedRef.current = true
+
 
     void fetchLinks()
     return () => {
-      isMounted = false
+      isMountedRef.current = false
     }
   }, [])
+
+
+  useEffect(() => {                  
+  
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+          void fetchLinks()
+      }
+    }
+
+      document.addEventListener("visibilitychange", handleVisibilityChange)
+      return () => {
+        document.removeEventListener("visibilitychange", handleVisibilityChange)
+
+      }
+  }, [fetchLinks])
 
   // Handle ESC key dismiss for QR modal
   useEffect(() => {
@@ -822,6 +848,22 @@ export default function LinksTable() {
           <p className="font-mono text-sm font-bold text-gray-600">
             {isLoading ? "Loading links..." : `${links.length} links`}
           </p>
+
+
+
+          <button     
+            type="button"
+            onClick={() => void fetchLinks()}
+            disabled={isRefreshing}
+            aria-label="Refresh links"
+            title="Refresh links"
+            className="inline-flex items-center gap-2 rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-extrabold text-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-0.5 hover:-translate-x-0.5 active:translate-y-0.5 active:translate-x-0.5 transition-all hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 self-stretch justify-center"
+          >
+            <FontAwesomeIcon icon={faRotateRight} spin={isRefreshing} className="text-xs" />
+          </button>
+
+
+
           <button
             type="button"
             onClick={() => setIsCreateModalOpen(true)}
