@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faCheck,
   faCopy,
+  faFileCsv,
   faPlus,
   faQrcode,
   faSpinner,
@@ -18,6 +19,7 @@ import {
 import { supabase } from "@/lib/supabase"
 import QRCodeDisplay from "@/app/components/QRCodeDisplay"
 import GenerateLinkForm from "@/app/components/GenerateLinkForm"
+import { createLinksCsv, downloadLinksCsv } from "./linksCsv"
 
 interface LinkRecord {
   original_url: string
@@ -590,6 +592,8 @@ export default function LinksTable() {
     filteredLinks.length,
   )
 
+  const canExport = !isLoading && !isRefreshing && errorMessage === null && filteredLinks.length > 0
+
   // Only show the pagination bar when there are links to page through
   const showPagination = tableMessage === null
 
@@ -695,6 +699,23 @@ export default function LinksTable() {
       window.setTimeout(() => setCopiedCode(null), 2000)
     } catch (error) {
       console.error("Failed to copy short link:", error)
+    }
+  }
+
+  function handleExportCsv() {
+    if (!canExport) return
+
+    // Export every matching link, not just the current page; reuse the table's status logic.
+    const csvRows = filteredLinks.map((link) => ({
+      ...link,
+      status: getStatusDisplay(isLinkExpired(link, now), link.is_active).label,
+    }))
+
+    try {
+      downloadLinksCsv(createLinksCsv(csvRows, window.location.origin))
+    } catch (error) {
+      console.error("Failed to export links:", error)
+      setUpdateError("Could not export links. Please try again.")
     }
   }
 
@@ -844,7 +865,7 @@ export default function LinksTable() {
             Generated links
           </h2>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <p className="font-mono text-sm font-bold text-gray-600">
             {isLoading ? "Loading links..." : `${links.length} links`}
           </p>
@@ -863,6 +884,16 @@ export default function LinksTable() {
           </button>
 
 
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!canExport}
+            className="inline-flex items-center gap-2 rounded-xl border-2 border-black bg-white px-3 py-2 text-sm font-extrabold text-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-white"
+          >
+            <FontAwesomeIcon aria-hidden="true" icon={faFileCsv} className="text-xs" />
+            <span>Export CSV</span>
+          </button>
 
           <button
             type="button"
