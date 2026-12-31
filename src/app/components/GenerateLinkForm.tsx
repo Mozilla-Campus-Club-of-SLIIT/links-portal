@@ -14,6 +14,7 @@ import {
   faCalendarDays,
 } from "@fortawesome/free-solid-svg-icons"
 import { supabase } from "@/lib/supabase"
+import { getDestinationUrlError } from "@/lib/urlValidation"
 import QRCodeDisplay from "./QRCodeDisplay"
 
 const SLUG_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
@@ -167,6 +168,13 @@ export default function GenerateLinkForm({
     e.preventDefault()
     setErrorMessage(null)
 
+    const destination = originalUrl.trim()
+    const destinationError = getDestinationUrlError(destination)
+    if (destinationError) {
+      setErrorMessage(destinationError)
+      return
+    }
+
     const customCode = shortCode.trim()
     if (customCode && !CUSTOM_CODE_PATTERN.test(customCode)) {
       setErrorMessage(
@@ -184,7 +192,6 @@ export default function GenerateLinkForm({
       return
     }
 
-    const destination = originalUrl.trim()
     setIsSubmitting(true)
     try {
       const { code, error } = await insertShortLink(
